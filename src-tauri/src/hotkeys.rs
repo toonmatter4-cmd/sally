@@ -19,6 +19,7 @@ pub enum HotkeyAction {
     LookToggle,
     ScrollUp,
     ScrollDown,
+    ToggleClickThrough,
     Bigger,
     Smaller,
     Settings,
@@ -26,7 +27,7 @@ pub enum HotkeyAction {
 }
 
 impl HotkeyAction {
-    pub const ALL: [HotkeyAction; 11] = [
+    pub const ALL: [HotkeyAction; 12] = [
         Self::ShowHide,
         Self::Panic,
         Self::Freeze,
@@ -34,6 +35,7 @@ impl HotkeyAction {
         Self::LookToggle,
         Self::ScrollUp,
         Self::ScrollDown,
+        Self::ToggleClickThrough,
         Self::Bigger,
         Self::Smaller,
         Self::Settings,
@@ -49,6 +51,7 @@ impl HotkeyAction {
             Self::LookToggle => "lookToggle",
             Self::ScrollUp => "scrollUp",
             Self::ScrollDown => "scrollDown",
+            Self::ToggleClickThrough => "toggleClickThrough",
             Self::Bigger => "bigger",
             Self::Smaller => "smaller",
             Self::Settings => "settings",
@@ -69,6 +72,7 @@ impl HotkeyAction {
             Self::LookToggle => "See-through / solid",
             Self::ScrollUp => "Scroll up",
             Self::ScrollDown => "Scroll down",
+            Self::ToggleClickThrough => "Toggle click-through",
             Self::Bigger => "Bigger",
             Self::Smaller => "Smaller",
             Self::Settings => "Settings",
@@ -85,6 +89,7 @@ impl HotkeyAction {
             Self::LookToggle => "Ctrl+Alt+T",
             Self::ScrollUp => "Ctrl+Alt+I",
             Self::ScrollDown => "Ctrl+Alt+K",
+            Self::ToggleClickThrough => "Ctrl+Shift+D",
             Self::Bigger => "Ctrl+Alt+=",
             Self::Smaller => "Ctrl+Alt+-",
             Self::Settings => "Ctrl+Alt+.",
@@ -227,7 +232,7 @@ mod tests {
     #[test]
     fn all_sally_defaults_validate_including_equal_minus_period() {
         let bindings = default_bindings();
-        assert_eq!(bindings.len(), 11);
+        assert_eq!(bindings.len(), 12);
         for (action, combo) in &bindings {
             assert!(
                 validate_binding(*action, combo, &bindings).is_ok(),

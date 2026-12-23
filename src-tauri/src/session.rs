@@ -215,11 +215,11 @@ impl SessionManager {
     }
 
     /// Sends a scroll event centered on the phone screen. Never stops or disconnects mirroring.
-    pub fn send_scroll(&self, v_scroll: f32) -> Result<(), String> {
+    pub fn send_scroll(&self, h_scroll: f32, v_scroll: f32) -> Result<(), String> {
         let (w, h) = *self.video_size.lock().unwrap_or_else(|e| e.into_inner());
         let sw = w.clamp(1, u16::MAX as u32) as u16;
         let sh = h.clamp(1, u16::MAX as u32) as u16;
-        let bytes = encode_scroll_event(sw, sh, 0.0, v_scroll);
+        let bytes = encode_scroll_event(sw, sh, h_scroll, v_scroll);
         let mut guard = self
             .control_stream
             .lock()

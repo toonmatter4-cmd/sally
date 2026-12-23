@@ -42,6 +42,7 @@ pub struct OverlayDiag {
     pub tool_window: bool,
     pub hit_running: bool,
     pub ignoring: bool,
+    pub click_through_disabled: bool,
     pub error: String,
 }
 
@@ -49,6 +50,22 @@ pub struct OverlayDiag {
 pub struct OverlayState {
     pub rects: Mutex<Vec<Rect>>,
     pub diag: Mutex<OverlayDiag>,
+    pub click_through_disabled: std::sync::atomic::AtomicBool,
+}
+
+impl OverlayState {
+    pub fn toggle_click_through_disabled(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        let next = !self.click_through_disabled.load(Ordering::SeqCst);
+        self.click_through_disabled.store(next, Ordering::SeqCst);
+        lock(&self.diag).click_through_disabled = next;
+        next
+    }
+
+    pub fn is_click_through_disabled(&self) -> bool {
+        self.click_through_disabled
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 /// Applies non-focus, skip-taskbar, always-on-top, and capture exclusion flags.
@@ -265,6 +282,9 @@ fn hit_loop(
         }
 
         let res = (|| -> Result<bool, String> {
+            if state.is_click_through_disabled() {
+                return Ok(true);
+            }
             let rects = lock(&state.rects).clone();
             let cursor = window.cursor_position().map_err(|e| e.to_string())?;
             let origin = window.inner_position().map_err(|e| e.to_string())?;

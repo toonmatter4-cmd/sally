@@ -141,6 +141,7 @@ fn update_scroll_settings(
 #[tauri::command]
 fn scroll_button(
     direction: f32,
+    axis: Option<String>,
     panic: State<'_, Arc<PanicState>>,
     settings: State<'_, Arc<SettingsState>>,
     session: State<'_, Arc<SessionManager>>,
@@ -150,12 +151,17 @@ fn scroll_button(
     }
     let sc = settings.snapshot().scroll;
     let delta = button_scroll_amount(&sc.button_step, sc.speed_percent, sc.reverse, direction);
-    session.send_scroll(delta)
+    if axis.as_deref() == Some("x") {
+        session.send_scroll(delta, 0.0)
+    } else {
+        session.send_scroll(0.0, delta)
+    }
 }
 
 #[tauri::command]
 fn scroll_analog(
     delta: f32,
+    axis: Option<String>,
     panic: State<'_, Arc<PanicState>>,
     settings: State<'_, Arc<SettingsState>>,
     session: State<'_, Arc<SessionManager>>,
@@ -165,7 +171,18 @@ fn scroll_analog(
     }
     let sc = settings.snapshot().scroll;
     let v = analog_scroll_amount(delta, sc.speed_percent, sc.reverse);
-    session.send_scroll(v)
+    if axis.as_deref() == Some("x") {
+        session.send_scroll(v, 0.0)
+    } else {
+        session.send_scroll(0.0, v)
+    }
+}
+
+#[tauri::command]
+fn toggle_click_through(app: AppHandle, overlay: State<'_, Arc<OverlayState>>) -> bool {
+    let disabled = overlay.toggle_click_through_disabled();
+    let _ = app.emit("click_through_changed", disabled);
+    disabled
 }
 
 #[tauri::command]
@@ -244,7 +261,7 @@ fn do_scroll_hotkey(app: &AppHandle, direction: f32) {
     let sc = settings.snapshot().scroll;
     let delta = button_scroll_amount(&sc.button_step, sc.speed_percent, sc.reverse, direction);
     let session = app.state::<Arc<SessionManager>>();
-    if let Err(err) = session.send_scroll(delta) {
+    if let Err(err) = session.send_scroll(0.0, delta) {
         let _ = app.emit("scroll_error", err);
     }
 }
@@ -257,6 +274,11 @@ fn dispatch_hotkey(app: &AppHandle, action: HotkeyAction) {
             let panic = app.state::<Arc<PanicState>>();
             let frozen = panic.toggle_freeze();
             let _ = app.emit("freeze_changed", frozen);
+        }
+        HotkeyAction::ToggleClickThrough => {
+            let overlay = app.state::<Arc<OverlayState>>();
+            let disabled = overlay.toggle_click_through_disabled();
+            let _ = app.emit("click_through_changed", disabled);
         }
         HotkeyAction::Bigger => {
             if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
@@ -364,6 +386,7 @@ fn main() {
             update_scroll_settings,
             scroll_button,
             scroll_analog,
+            toggle_click_through,
             start_stream,
             stop_stream,
             close_app

@@ -22,10 +22,15 @@
   var canvas = document.getElementById("video-canvas");
   var protectWarn = document.getElementById("protect-warn");
   var scrollWarn = document.getElementById("scroll-warn");
+  var clickBadge = document.getElementById("click-badge");
   var scrollStrip = document.getElementById("scroll-strip");
   var scrollUpBtn = document.getElementById("scroll-up");
   var scrollDownBtn = document.getElementById("scroll-down");
   var scrollTrack = document.getElementById("scroll-track");
+  var hscrollStrip = document.getElementById("hscroll-strip");
+  var scrollLeftBtn = document.getElementById("scroll-left");
+  var scrollRightBtn = document.getElementById("scroll-right");
+  var hscrollTrack = document.getElementById("hscroll-track");
   var hud = document.getElementById("hud");
   var scrollWarnTimer = null;
 
@@ -336,6 +341,7 @@
   function applyFreezeUi() {
     freezeBtn.classList.toggle("active", frozen);
     scrollStrip.classList.toggle("disabled", frozen);
+    hscrollStrip.classList.toggle("disabled", frozen);
     if (frozen) {
       dot.className = "dot amber";
       statusText.textContent = "FROZEN";
@@ -404,8 +410,55 @@
     invoke("scroll_analog", { delta: norm }).catch(showScrollWarn);
   });
 
+  // Bottom horizontal scroll strip: buttons, wheel, and drag.
+  scrollLeftBtn.addEventListener("click", function () {
+    if (frozen) return;
+    invoke("scroll_button", { direction: 1.0, axis: "x" }).catch(showScrollWarn);
+  });
+
+  scrollRightBtn.addEventListener("click", function () {
+    if (frozen) return;
+    invoke("scroll_button", { direction: -1.0, axis: "x" }).catch(showScrollWarn);
+  });
+
+  hscrollStrip.addEventListener(
+    "wheel",
+    function (ev) {
+      ev.preventDefault();
+      if (frozen) return;
+      var d = ev.deltaX !== 0 ? ev.deltaX : ev.deltaY;
+      var delta = d < 0 ? 1.0 : -1.0;
+      invoke("scroll_analog", { delta: delta, axis: "x" }).catch(showScrollWarn);
+    },
+    { passive: false }
+  );
+
+  var htrackDragging = false;
+  var htrackLastX = 0;
+  var htrackLastSend = 0;
+
+  hscrollTrack.addEventListener("mousedown", function (ev) {
+    ev.preventDefault();
+    if (frozen) return;
+    htrackDragging = true;
+    htrackLastX = ev.screenX;
+  });
+
+  window.addEventListener("mousemove", function (ev) {
+    if (!htrackDragging) return;
+    var now = performance.now();
+    if (now - htrackLastSend < 30) return;
+    var dx = ev.screenX - htrackLastX;
+    if (Math.abs(dx) < 2) return;
+    htrackLastX = ev.screenX;
+    htrackLastSend = now;
+    var norm = Math.max(-4, Math.min(4, -dx / 18));
+    invoke("scroll_analog", { delta: norm, axis: "x" }).catch(showScrollWarn);
+  });
+
   window.addEventListener("mouseup", function () {
     trackDragging = false;
+    htrackDragging = false;
   });
 
   function applyStatus(s) {
@@ -558,6 +611,10 @@
     showScrollWarn(String(ev.payload || "Scroll blocked by the phone"));
   });
 
+  listen("click_through_changed", function (ev) {
+    clickBadge.hidden = !Boolean(ev.payload);
+  });
+
   // Panic (spec section 7a): clear canvas, stop accepting frames, close decoder, drop queued video.
   listen("panic_clear", function () {
     running = false;
@@ -589,6 +646,7 @@
     if (d) {
       lastDiag = d;
       protectWarn.hidden = Boolean(lastDiag.protected && lastDiag.affinity === 17);
+      clickBadge.hidden = !Boolean(lastDiag.clickThroughDisabled);
     }
   }).catch(function () {});
 })();

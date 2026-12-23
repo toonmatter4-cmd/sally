@@ -205,11 +205,67 @@ body {
   background: rgba(255, 255, 255, 0.42);
 }
 
+#hscroll-strip {
+  position: fixed;
+  left: 12px;
+  right: 36px;
+  bottom: 10px;
+  height: 22px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 3px;
+  border-radius: 999px;
+  background: rgba(18, 22, 28, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  z-index: 5;
+}
+#hscroll-strip.disabled {
+  opacity: 0.35;
+}
+#hscroll-strip button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 9px;
+  line-height: 1;
+}
+#hscroll-strip button:hover {
+  background: rgba(255, 255, 255, 0.32);
+}
+#hscroll-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+}
+#hscroll-track:hover {
+  background: rgba(255, 255, 255, 0.42);
+}
+
+#click-badge {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(47, 111, 235, 0.9);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
 #hud {
   position: absolute;
   left: 6px;
   right: 24px;
-  bottom: 6px;
+  bottom: 34px;
   padding: 5px 8px;
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.62);
