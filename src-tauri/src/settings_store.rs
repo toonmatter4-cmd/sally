@@ -33,6 +33,72 @@ pub const MIN_SCROLL_SPEED: u32 = 10;
 pub const MAX_SCROLL_SPEED: u32 = 100;
 pub const DEFAULT_SCROLL_SPEED: u32 = 40;
 
+/// Quality modes from spec section 6.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct QualitySettings {
+    /// `"fast"`, `"balanced"`, `"clear"`, or `"custom"`.
+    pub mode: String,
+    /// Used when `mode == "custom"`: short side in px (`0` = full resolution).
+    pub custom_short_side: u32,
+    pub custom_fps: u32,
+    pub custom_bitrate_mbps: u32,
+}
+
+impl Default for QualitySettings {
+    fn default() -> Self {
+        Self {
+            mode: "balanced".to_string(),
+            custom_short_side: 1080,
+            custom_fps: 45,
+            custom_bitrate_mbps: 8,
+        }
+    }
+}
+
+impl QualitySettings {
+    pub fn sanitize(&mut self) {
+        if !matches!(self.mode.as_str(), "fast" | "balanced" | "clear" | "custom") {
+            self.mode = "balanced".to_string();
+        }
+        if self.custom_short_side != 0 {
+            self.custom_short_side = self.custom_short_side.clamp(360, 2160);
+        }
+        self.custom_fps = self.custom_fps.clamp(15, 60);
+        self.custom_bitrate_mbps = self.custom_bitrate_mbps.clamp(1, 32);
+    }
+
+    /// Returns `(short_side_px, fps, bitrate_bps)`. `short_side_px == 0` means full size.
+    pub fn effective_params(&self) -> (u32, u32, u32) {
+        match self.mode.as_str() {
+            "fast" => (720, 60, 4_000_000),
+            "clear" => (0, 30, 16_000_000),
+            "custom" => (
+                self.custom_short_side,
+                self.custom_fps,
+                self.custom_bitrate_mbps * 1_000_000,
+            ),
+            _ => (1080, 45, 8_000_000), // "balanced" default
+        }
+    }
+}
+
+/// Converts a desired short side (e.g. `720`) to scrcpy's `max_size` (long side).
+/// `short_side == 0` returns `0` (full resolution).
+pub fn compute_max_size(short_side: u32, phone_w: u32, phone_h: u32) -> u32 {
+    if short_side == 0 {
+        return 0;
+    }
+    let short = phone_w.min(phone_h);
+    let long = phone_w.max(phone_h);
+    if short == 0 || long == 0 {
+        return short_side * 2;
+    }
+    let computed = (f64::from(short_side) * f64::from(long) / f64::from(short)).round() as u32;
+    // Keep even for H.264 encoder compatibility.
+    (computed + 1) & !1
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ScrollSettings {
@@ -92,8 +158,10 @@ impl Default for UiSettings {
 pub struct Settings {
     pub scrcpy_folder: Option<String>,
     pub preferred_serial: Option<String>,
+    pub last_wifi_addr: Option<String>,
     pub window: WindowGeometry,
     pub scroll: ScrollSettings,
+    pub quality: QualitySettings,
     pub ui: UiSettings,
     pub hotkeys: BTreeMap<String, String>,
 }
@@ -107,8 +175,10 @@ impl Default for Settings {
         Self {
             scrcpy_folder: None,
             preferred_serial: None,
+            last_wifi_addr: None,
             window: WindowGeometry::default(),
             scroll: ScrollSettings::default(),
+            quality: QualitySettings::default(),
             ui: UiSettings::default(),
             hotkeys,
         }
@@ -119,6 +189,13 @@ impl Settings {
     pub fn sanitize(&mut self) {
         self.window.clamp();
         self.scroll.sanitize();
+        self.quality.sanitize();
+        self.last_wifi_addr = self
+            .last_wifi_addr
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
         self.scrcpy_folder = self
             .scrcpy_folder
             .as_deref()
@@ -299,5 +376,13 @@ mod tests {
         assert!(h <= 630);
         assert!(h >= 600);
         assert!((MIN_WINDOW_W..=340).contains(&w));
+    }
+
+    #[test]
+    fn compute_max_size_handles_2800x1260_and_clear() {
+        assert_eq!(compute_max_size(720, 1260, 2800), 1600);
+        assert_eq!(compute_max_size(720, 2800, 1260), 1600);
+        assert_eq!(compute_max_size(0, 1260, 2800), 0);
+        assert_eq!(compute_max_size(1080, 1080, 2392), 2392);
     }
 }

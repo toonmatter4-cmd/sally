@@ -98,6 +98,42 @@ pub fn read_adb_version(adb_path: &Path) -> Result<String, String> {
     Ok(first.to_string())
 }
 
+/// Pairs an Android 11+ phone using wireless debugging (`adb pair`).
+/// Never logs the pairing code.
+pub fn adb_pair(adb_path: &Path, addr: &str, code: &str) -> Result<String, String> {
+    let a = addr.trim();
+    let c = code.trim();
+    if a.is_empty() || c.is_empty() {
+        return Err("Enter both pairing address and code.".to_string());
+    }
+    let out = run_adb(adb_path, &["pair", a, c]).map_err(|_| {
+        "Wi-Fi address unreachable. Check the code/address, hotspot isolation, or use USB."
+            .to_string()
+    })?;
+    if out.to_ascii_lowercase().contains("failed") {
+        return Err("Pairing failed. Check the address and 6-digit code.".to_string());
+    }
+    Ok("Paired successfully. Now enter the Connect address.".to_string())
+}
+
+/// Connects to an Android 11+ phone over Wi-Fi (`adb connect`).
+pub fn adb_connect(adb_path: &Path, addr: &str) -> Result<String, String> {
+    let a = addr.trim();
+    if a.is_empty() {
+        return Err("Enter the new Wi-Fi connect address.".to_string());
+    }
+    let out = run_adb(adb_path, &["connect", a])
+        .map_err(|_| "Wi-Fi address unreachable. Enter the new address or use USB.".to_string())?;
+    let lower = out.to_ascii_lowercase();
+    if lower.contains("failed") || lower.contains("cannot connect") || lower.contains("unable") {
+        return Err(
+            "Wi-Fi address unreachable. If the port changed, enter the new address — some hotspots block peer devices (use USB)."
+                .to_string(),
+        );
+    }
+    Ok(out)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeviceSelection {
     Ready { serial: String, label: String },

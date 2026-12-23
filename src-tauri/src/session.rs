@@ -6,6 +6,7 @@ use crate::adb::{
     PINNED_SCRCPY_VERSION,
 };
 use crate::control::{encode_scroll_event, encode_touch_event, SCROLL_BLOCKED_MSG};
+use crate::settings_store::{compute_max_size, QualitySettings};
 use crate::status::{msg, ConnectionState, StatusSnapshot};
 use crate::video::{
     encode_frame_msg, encode_session_msg, parse_header, read_exact_stoppable, read_stream_preamble,
@@ -71,6 +72,7 @@ pub struct SessionManager {
     status: Arc<Mutex<StatusSnapshot>>,
     folder_info: Mutex<Option<ScrcpyFolderInfo>>,
     preferred_serial: Mutex<Option<String>>,
+    quality: Arc<Mutex<QualitySettings>>,
     app: Mutex<Option<AppHandle>>,
 }
 
@@ -86,6 +88,7 @@ impl Default for SessionManager {
             status: Arc::new(Mutex::new(StatusSnapshot::default())),
             folder_info: Mutex::new(None),
             preferred_serial: Mutex::new(None),
+            quality: Arc::new(Mutex::new(QualitySettings::default())),
             app: Mutex::new(None),
         }
     }
@@ -139,6 +142,12 @@ impl SessionManager {
             .preferred_serial
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = serial;
+    }
+
+    pub fn set_quality(&self, q: QualitySettings) {
+        let mut clean = q;
+        clean.sanitize();
+        *self.quality.lock().unwrap_or_else(|e| e.into_inner()) = clean;
     }
 
     pub fn report_decoder_unsupported(&self) {
@@ -409,10 +418,17 @@ impl SessionManager {
         )
         .map_err(SessionError::Retry)?;
 
+        let (short_side, max_fps, bitrate) = self
+            .quality
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .effective_params();
+        let (vw, vh) = *self.video_size.lock().unwrap_or_else(|e| e.into_inner());
+        let max_size = compute_max_size(short_side, vw, vh);
         let cmd_str = format!(
             "CLASSPATH={SERVER_REMOTE} app_process / com.genymobile.scrcpy.Server {PINNED_SCRCPY_VERSION} \
              scid={scid} log_level=info video=true audio=false control=true \
-             video_codec=h264 max_size=1600 video_bit_rate=4000000 max_fps=60 \
+             video_codec=h264 max_size={max_size} video_bit_rate={bitrate} max_fps={max_fps} \
              stay_awake=true clipboard_autosync=false tunnel_forward=true"
         );
         let mut cmd = Command::new(adb_path);

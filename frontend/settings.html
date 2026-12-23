@@ -24,6 +24,68 @@
     </section>
 
     <section class="card">
+      <h2>Wi-Fi (Android 11+ wireless debugging)</h2>
+      <p class="hint">
+        On the phone: Developer options → Wireless debugging → Pair device with pairing code.
+        Pairing codes are never logged. If your hotspot blocks devices, use USB.
+      </p>
+      <div class="field">
+        <label for="pair-addr">Pairing address</label>
+        <input id="pair-addr" type="text" placeholder="192.168.1.5:37123" />
+      </div>
+      <div class="field">
+        <label for="pair-code">Pairing code</label>
+        <input id="pair-code" type="text" placeholder="6-digit code" autocomplete="off" />
+      </div>
+      <div class="row" style="margin-bottom: 10px">
+        <button id="pair-btn" type="button">Pair</button>
+      </div>
+      <div class="field">
+        <label for="wifi-addr">Connect address</label>
+        <input id="wifi-addr" type="text" placeholder="192.168.1.5:41234" />
+      </div>
+      <div class="row">
+        <button id="wifi-connect-btn" type="button">Connect Wi-Fi</button>
+      </div>
+      <div id="wifi-status" class="status"></div>
+    </section>
+
+    <section class="card">
+      <h2>Picture quality (Ctrl+Alt+G flips Fast / Clear)</h2>
+      <div class="field">
+        <label for="quality-mode">Mode</label>
+        <select id="quality-mode">
+          <option value="fast">Fast (720p, 60 fps, 4 Mbps)</option>
+          <option value="balanced">Balanced (1080p, 45 fps, 8 Mbps)</option>
+          <option value="clear">Clear (Full, 30 fps, 16 Mbps)</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div id="custom-quality" hidden>
+        <div class="field">
+          <label for="custom-short">Short side px (0 = full)</label>
+          <input id="custom-short" type="number" min="0" max="2160" step="10" value="1080" />
+        </div>
+        <div class="field">
+          <label for="custom-fps">Max FPS (15–60)</label>
+          <input id="custom-fps" type="number" min="15" max="60" value="45" />
+        </div>
+        <div class="field">
+          <label for="custom-bitrate">Bitrate Mbps (1–32)</label>
+          <input id="custom-bitrate" type="number" min="1" max="32" value="8" />
+        </div>
+      </div>
+      <div class="row">
+        <button id="quality-apply-btn" type="button">Apply & reconnect</button>
+      </div>
+      <p class="hint" style="margin-top: 8px; margin-bottom: 0">
+        <strong>Delay test:</strong> Open a stopwatch on your phone and take at least 5 photos
+        showing both screens. Subtract laptop time from phone time and record the middle
+        (median) and worst result, noting mode, USB/Wi-Fi, and whether Meet was sharing.
+      </p>
+    </section>
+
+    <section class="card">
       <h2>Card size</h2>
       <p class="hint">
         Resize while keeping the phone shape (or drag the ◢ corner grip, or use

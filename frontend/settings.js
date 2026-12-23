@@ -7,6 +7,18 @@
 
   var folderBtn = document.getElementById("folder-btn");
   var folderStatus = document.getElementById("folder-status");
+  var pairAddr = document.getElementById("pair-addr");
+  var pairCode = document.getElementById("pair-code");
+  var pairBtn = document.getElementById("pair-btn");
+  var wifiAddr = document.getElementById("wifi-addr");
+  var wifiConnectBtn = document.getElementById("wifi-connect-btn");
+  var wifiStatus = document.getElementById("wifi-status");
+  var qualityMode = document.getElementById("quality-mode");
+  var customQuality = document.getElementById("custom-quality");
+  var customShort = document.getElementById("custom-short");
+  var customFps = document.getElementById("custom-fps");
+  var customBitrate = document.getElementById("custom-bitrate");
+  var qualityApplyBtn = document.getElementById("quality-apply-btn");
   var smallerBtn = document.getElementById("smaller-btn");
   var biggerBtn = document.getElementById("bigger-btn");
   var scrollSpeed = document.getElementById("scroll-speed");
@@ -78,6 +90,47 @@
     }
   });
 
+  qualityMode.addEventListener("change", function () {
+    customQuality.hidden = qualityMode.value !== "custom";
+  });
+
+  qualityApplyBtn.addEventListener("click", function () {
+    invoke("update_quality_settings", {
+      quality: {
+        mode: qualityMode.value,
+        customShortSide: Number(customShort.value),
+        customFps: Number(customFps.value),
+        customBitrateMbps: Number(customBitrate.value),
+      },
+    }).catch(function () {});
+  });
+
+  pairBtn.addEventListener("click", async function () {
+    wifiStatus.className = "status";
+    wifiStatus.textContent = "Pairing…";
+    var codeVal = pairCode.value;
+    pairCode.value = ""; // clear code from input immediately
+    try {
+      var msg = await invoke("wifi_pair", { addr: pairAddr.value, code: codeVal });
+      wifiStatus.textContent = msg;
+    } catch (e) {
+      wifiStatus.className = "status error";
+      wifiStatus.textContent = String(e);
+    }
+  });
+
+  wifiConnectBtn.addEventListener("click", async function () {
+    wifiStatus.className = "status";
+    wifiStatus.textContent = "Connecting…";
+    try {
+      var msg = await invoke("wifi_connect", { addr: wifiAddr.value });
+      wifiStatus.textContent = msg;
+    } catch (e) {
+      wifiStatus.className = "status error";
+      wifiStatus.textContent = String(e);
+    }
+  });
+
   smallerBtn.addEventListener("click", function () {
     invoke("step_card_size", { deltaPx: -48 }).catch(function () {});
   });
@@ -94,10 +147,24 @@
     renderStatus(ev.payload);
   });
 
+  listen("quality_settings_changed", function (ev) {
+    if (!ev.payload) return;
+    qualityMode.value = ev.payload.mode;
+    customQuality.hidden = ev.payload.mode !== "custom";
+  });
+
   invoke("get_status").then(renderStatus).catch(function () {});
   invoke("get_settings")
     .then(function (s) {
       if (!s) return;
+      if (s.lastWifiAddr) wifiAddr.value = s.lastWifiAddr;
+      if (s.quality) {
+        qualityMode.value = s.quality.mode;
+        customQuality.hidden = s.quality.mode !== "custom";
+        customShort.value = String(s.quality.customShortSide);
+        customFps.value = String(s.quality.customFps);
+        customBitrate.value = String(s.quality.customBitrateMbps);
+      }
       if (s.scroll) {
         scrollSpeed.value = String(s.scroll.speedPercent);
         scrollSpeedVal.textContent = s.scroll.speedPercent + "%";

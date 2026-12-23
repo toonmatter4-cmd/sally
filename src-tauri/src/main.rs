@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use sally::adb::{pick_scrcpy_folder, ScrcpyFolderInfo};
+use sally::adb::{adb_connect, adb_pair, pick_scrcpy_folder, ScrcpyFolderInfo};
 use sally::control::{analog_scroll_amount, button_scroll_amount};
 use sally::hit_test::Rect;
 use sally::hotkeys::{self, HotkeyAction, HotkeyState};
@@ -11,7 +11,7 @@ use sally::overlay::{
 };
 use sally::panic::PanicState;
 use sally::session::SessionManager;
-use sally::settings_store::{ScrollSettings, Settings, SettingsState, UiSettings};
+use sally::settings_store::{QualitySettings, ScrollSettings, Settings, SettingsState, UiSettings};
 use sally::status::StatusSnapshot;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -136,6 +136,55 @@ fn update_scroll_settings(
     })?;
     let _ = app.emit("scroll_settings_changed", clean.clone());
     Ok(clean)
+}
+
+#[tauri::command]
+fn update_quality_settings(
+    quality: QualitySettings,
+    app: AppHandle,
+    settings: State<'_, Arc<SettingsState>>,
+    session: State<'_, Arc<SessionManager>>,
+) -> Result<QualitySettings, String> {
+    let mut clean = quality;
+    clean.sanitize();
+    settings.update_and_save(|s| {
+        s.quality = clean.clone();
+    })?;
+    session.set_quality(clean.clone());
+    session.force_reconnect();
+    let _ = app.emit("quality_settings_changed", clean.clone());
+    Ok(clean)
+}
+
+#[tauri::command]
+fn wifi_pair(
+    addr: String,
+    code: String,
+    session: State<'_, Arc<SessionManager>>,
+) -> Result<String, String> {
+    let info = session
+        .folder_info()
+        .ok_or_else(|| "adb folder not set".to_string())?;
+    adb_pair(std::path::Path::new(&info.adb_path), &addr, &code)
+}
+
+#[tauri::command]
+fn wifi_connect(
+    addr: String,
+    settings: State<'_, Arc<SettingsState>>,
+    session: State<'_, Arc<SessionManager>>,
+) -> Result<String, String> {
+    let info = session
+        .folder_info()
+        .ok_or_else(|| "adb folder not set".to_string())?;
+    let trimmed = addr.trim().to_string();
+    let msg = adb_connect(std::path::Path::new(&info.adb_path), &trimmed)?;
+    let _ = settings.update_and_save(|s| {
+        s.last_wifi_addr = Some(trimmed.clone());
+        s.preferred_serial = Some(trimmed);
+    });
+    session.set_preferred_serial(Some(addr.trim().to_string()));
+    Ok(msg)
 }
 
 #[tauri::command]
@@ -346,7 +395,23 @@ fn dispatch_hotkey(app: &AppHandle, action: HotkeyAction) {
         HotkeyAction::ScrollUp => do_scroll_hotkey(app, 1.0),
         HotkeyAction::ScrollDown => do_scroll_hotkey(app, -1.0),
         HotkeyAction::Settings => toggle_settings_window(app),
-        HotkeyAction::QualityToggle | HotkeyAction::LookToggle => {
+        HotkeyAction::QualityToggle => {
+            let settings = app.state::<Arc<SettingsState>>();
+            let session = app.state::<Arc<SessionManager>>();
+            let cur = settings.snapshot().quality;
+            let next_mode = if cur.mode == "fast" { "clear" } else { "fast" };
+            let next = QualitySettings {
+                mode: next_mode.to_string(),
+                ..cur
+            };
+            let _ = settings.update_and_save(|s| {
+                s.quality = next.clone();
+            });
+            session.set_quality(next.clone());
+            session.force_reconnect();
+            let _ = app.emit("quality_settings_changed", next);
+        }
+        HotkeyAction::LookToggle => {
             let _ = app.emit("hotkey_stub", action.id());
         }
         HotkeyAction::Quit => {
@@ -435,6 +500,9 @@ fn main() {
             hide_settings,
             get_settings,
             update_scroll_settings,
+            update_quality_settings,
+            wifi_pair,
+            wifi_connect,
             update_ui_settings,
             scroll_button,
             scroll_analog,
@@ -454,6 +522,7 @@ fn main() {
             if let Some(serial) = snap.preferred_serial {
                 ses_setup.set_preferred_serial(Some(serial));
             }
+            ses_setup.set_quality(snap.quality);
 
             let window = app
                 .get_webview_window(OVERLAY_LABEL)
