@@ -43,6 +43,7 @@ pub struct OverlayDiag {
     pub hit_running: bool,
     pub ignoring: bool,
     pub click_through_disabled: bool,
+    pub phone_control: bool,
     pub error: String,
 }
 
@@ -51,15 +52,44 @@ pub struct OverlayState {
     pub rects: Mutex<Vec<Rect>>,
     pub diag: Mutex<OverlayDiag>,
     pub click_through_disabled: std::sync::atomic::AtomicBool,
+    pub phone_control: std::sync::atomic::AtomicBool,
 }
 
 impl OverlayState {
-    pub fn toggle_click_through_disabled(&self) -> bool {
+    pub fn toggle_click_through_disabled(&self) -> (bool, bool) {
         use std::sync::atomic::Ordering;
         let next = !self.click_through_disabled.load(Ordering::SeqCst);
         self.click_through_disabled.store(next, Ordering::SeqCst);
-        lock(&self.diag).click_through_disabled = next;
-        next
+        let pc = if !next {
+            self.phone_control.store(false, Ordering::SeqCst);
+            false
+        } else {
+            self.phone_control.load(Ordering::SeqCst)
+        };
+        let mut d = lock(&self.diag);
+        d.click_through_disabled = next;
+        d.phone_control = pc;
+        (next, pc)
+    }
+
+    pub fn toggle_phone_control(&self) -> (bool, bool) {
+        use std::sync::atomic::Ordering;
+        let next = !self.phone_control.load(Ordering::SeqCst);
+        self.phone_control.store(next, Ordering::SeqCst);
+        self.click_through_disabled.store(next, Ordering::SeqCst);
+        let mut d = lock(&self.diag);
+        d.phone_control = next;
+        d.click_through_disabled = next;
+        (next, next)
+    }
+
+    pub fn clear_interaction_modes(&self) {
+        use std::sync::atomic::Ordering;
+        self.phone_control.store(false, Ordering::SeqCst);
+        self.click_through_disabled.store(false, Ordering::SeqCst);
+        let mut d = lock(&self.diag);
+        d.phone_control = false;
+        d.click_through_disabled = false;
     }
 
     pub fn is_click_through_disabled(&self) -> bool {

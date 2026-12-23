@@ -11,9 +11,41 @@
 //! - `[15..17]` `i16` vScroll (fixed-point mapping `[-16, 16]` -> `[-32768, 32767]`)
 //! - `[17..21]` `i32` buttons (`0`)
 
+pub const TYPE_INJECT_TOUCH_EVENT: u8 = 2;
 pub const TYPE_INJECT_SCROLL_EVENT: u8 = 3;
+pub const TOUCH_EVENT_LEN: usize = 32;
 pub const SCROLL_EVENT_LEN: usize = 21;
 pub const SCROLL_BLOCKED_MSG: &str = "Scroll blocked by the phone";
+pub const POINTER_ID_GENERIC_FINGER: u64 = 0xFFFF_FFFF_FFFF_FFFE;
+pub const ACTION_DOWN: u8 = 0;
+pub const ACTION_UP: u8 = 1;
+pub const ACTION_MOVE: u8 = 2;
+
+/// Encodes a 32-byte scrcpy v5.2 `TYPE_INJECT_TOUCH_EVENT` message (big-endian).
+/// Verified from `ControlMessageReader.java` at tag `v5.2`.
+pub fn encode_touch_event(
+    action: u8,
+    x: i32,
+    y: i32,
+    screen_w: u16,
+    screen_h: u16,
+) -> [u8; TOUCH_EVENT_LEN] {
+    let mut out = [0u8; TOUCH_EVENT_LEN];
+    let pressure: u16 = if action == ACTION_UP { 0 } else { 0xFFFF };
+    let action_button: i32 = if action == ACTION_MOVE { 0 } else { 1 };
+    let buttons: i32 = if action == ACTION_UP { 0 } else { 1 };
+    out[0] = TYPE_INJECT_TOUCH_EVENT;
+    out[1] = action;
+    out[2..10].copy_from_slice(&POINTER_ID_GENERIC_FINGER.to_be_bytes());
+    out[10..14].copy_from_slice(&x.to_be_bytes());
+    out[14..18].copy_from_slice(&y.to_be_bytes());
+    out[18..20].copy_from_slice(&screen_w.to_be_bytes());
+    out[20..22].copy_from_slice(&screen_h.to_be_bytes());
+    out[22..24].copy_from_slice(&pressure.to_be_bytes());
+    out[24..28].copy_from_slice(&action_button.to_be_bytes());
+    out[28..32].copy_from_slice(&buttons.to_be_bytes());
+    out
+}
 
 /// Converts a scroll delta in `[-16.0, 16.0]` to scrcpy's 16-bit signed fixed point.
 pub fn float_to_scroll_i16(value: f32) -> i16 {
@@ -86,6 +118,23 @@ mod tests {
         let v_raw = i16::from_be_bytes([msg[15], msg[16]]);
         assert!(v_raw > 0);
         assert_eq!(i32::from_be_bytes([msg[17], msg[18], msg[19], msg[20]]), 0);
+    }
+
+    #[test]
+    fn encodes_32_byte_touch_event_down_move_up() {
+        let down = encode_touch_event(ACTION_DOWN, 180, 400, 720, 1600);
+        assert_eq!(down.len(), TOUCH_EVENT_LEN);
+        assert_eq!(down[0], 2);
+        assert_eq!(down[1], ACTION_DOWN);
+        assert_eq!(u16::from_be_bytes([down[22], down[23]]), 0xFFFF);
+        assert_eq!(
+            i32::from_be_bytes([down[28], down[29], down[30], down[31]]),
+            1
+        );
+
+        let up = encode_touch_event(ACTION_UP, 180, 400, 720, 1600);
+        assert_eq!(u16::from_be_bytes([up[22], up[23]]), 0);
+        assert_eq!(i32::from_be_bytes([up[28], up[29], up[30], up[31]]), 0);
     }
 
     #[test]

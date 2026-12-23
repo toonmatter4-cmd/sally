@@ -20,6 +20,7 @@ pub enum HotkeyAction {
     ScrollUp,
     ScrollDown,
     ToggleClickThrough,
+    TogglePhoneControl,
     Bigger,
     Smaller,
     Settings,
@@ -27,7 +28,7 @@ pub enum HotkeyAction {
 }
 
 impl HotkeyAction {
-    pub const ALL: [HotkeyAction; 12] = [
+    pub const ALL: [HotkeyAction; 13] = [
         Self::ShowHide,
         Self::Panic,
         Self::Freeze,
@@ -36,6 +37,7 @@ impl HotkeyAction {
         Self::ScrollUp,
         Self::ScrollDown,
         Self::ToggleClickThrough,
+        Self::TogglePhoneControl,
         Self::Bigger,
         Self::Smaller,
         Self::Settings,
@@ -52,6 +54,7 @@ impl HotkeyAction {
             Self::ScrollUp => "scrollUp",
             Self::ScrollDown => "scrollDown",
             Self::ToggleClickThrough => "toggleClickThrough",
+            Self::TogglePhoneControl => "togglePhoneControl",
             Self::Bigger => "bigger",
             Self::Smaller => "smaller",
             Self::Settings => "settings",
@@ -73,6 +76,7 @@ impl HotkeyAction {
             Self::ScrollUp => "Scroll up",
             Self::ScrollDown => "Scroll down",
             Self::ToggleClickThrough => "Toggle click-through",
+            Self::TogglePhoneControl => "Toggle phone control",
             Self::Bigger => "Bigger",
             Self::Smaller => "Smaller",
             Self::Settings => "Settings",
@@ -89,7 +93,8 @@ impl HotkeyAction {
             Self::LookToggle => "Ctrl+Alt+T",
             Self::ScrollUp => "Ctrl+Alt+I",
             Self::ScrollDown => "Ctrl+Alt+K",
-            Self::ToggleClickThrough => "Ctrl+Alt+D",
+            Self::ToggleClickThrough => "Ctrl+Shift+D",
+            Self::TogglePhoneControl => "Ctrl+Alt+D",
             Self::Bigger => "Ctrl+Alt+=",
             Self::Smaller => "Ctrl+Alt+-",
             Self::Settings => "Ctrl+Alt+.",
@@ -232,7 +237,7 @@ mod tests {
     #[test]
     fn all_sally_defaults_validate_including_equal_minus_period() {
         let bindings = default_bindings();
-        assert_eq!(bindings.len(), 12);
+        assert_eq!(bindings.len(), 13);
         for (action, combo) in &bindings {
             assert!(
                 validate_binding(*action, combo, &bindings).is_ok(),

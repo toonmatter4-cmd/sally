@@ -5,7 +5,7 @@ use crate::adb::{
     parse_adb_devices, run_adb, validate_scrcpy_folder, DeviceSelection, ScrcpyFolderInfo,
     PINNED_SCRCPY_VERSION,
 };
-use crate::control::{encode_scroll_event, SCROLL_BLOCKED_MSG};
+use crate::control::{encode_scroll_event, encode_touch_event, SCROLL_BLOCKED_MSG};
 use crate::status::{msg, ConnectionState, StatusSnapshot};
 use crate::video::{
     encode_frame_msg, encode_session_msg, parse_header, read_exact_stoppable, read_stream_preamble,
@@ -229,6 +229,28 @@ impl SessionManager {
         };
         if let Err(e) = stream.write_all(&bytes) {
             tracing::warn!(action = "scroll_failed", error = %e, "scroll write failed");
+            return Err(SCROLL_BLOCKED_MSG.to_string());
+        }
+        Ok(())
+    }
+
+    /// Sends a touch event mapped from normalized `[0.0, 1.0]` coordinates to the phone screen.
+    pub fn send_touch(&self, action: u8, norm_x: f32, norm_y: f32) -> Result<(), String> {
+        let (w, h) = *self.video_size.lock().unwrap_or_else(|e| e.into_inner());
+        let sw = w.clamp(1, u16::MAX as u32) as u16;
+        let sh = h.clamp(1, u16::MAX as u32) as u16;
+        let x = (norm_x.clamp(0.0, 1.0) * f32::from(sw.saturating_sub(1))).round() as i32;
+        let y = (norm_y.clamp(0.0, 1.0) * f32::from(sh.saturating_sub(1))).round() as i32;
+        let bytes = encode_touch_event(action, x, y, sw, sh);
+        let mut guard = self
+            .control_stream
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Some(stream) = guard.as_mut() else {
+            return Err(SCROLL_BLOCKED_MSG.to_string());
+        };
+        if let Err(e) = stream.write_all(&bytes) {
+            tracing::warn!(action = "touch_failed", error = %e, "touch write failed");
             return Err(SCROLL_BLOCKED_MSG.to_string());
         }
         Ok(())

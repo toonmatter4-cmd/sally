@@ -192,10 +192,32 @@ fn scroll_analog(
 }
 
 #[tauri::command]
-fn toggle_click_through(app: AppHandle, overlay: State<'_, Arc<OverlayState>>) -> bool {
-    let disabled = overlay.toggle_click_through_disabled();
-    let _ = app.emit("click_through_changed", disabled);
-    disabled
+fn touch_event(
+    action: u8,
+    norm_x: f32,
+    norm_y: f32,
+    panic: State<'_, Arc<PanicState>>,
+    overlay: State<'_, Arc<OverlayState>>,
+    session: State<'_, Arc<SessionManager>>,
+) -> Result<(), String> {
+    if panic.is_frozen()
+        || !overlay
+            .phone_control
+            .load(std::sync::atomic::Ordering::SeqCst)
+    {
+        return Ok(());
+    }
+    session.send_touch(action, norm_x, norm_y)
+}
+
+#[tauri::command]
+fn toggle_click_through(app: AppHandle, overlay: State<'_, Arc<OverlayState>>) -> (bool, bool) {
+    let (disabled, phone_ctrl) = overlay.toggle_click_through_disabled();
+    let _ = app.emit(
+        "interaction_mode_changed",
+        serde_json::json!({ "clickThroughDisabled": disabled, "phoneControl": phone_ctrl }),
+    );
+    (disabled, phone_ctrl)
 }
 
 #[tauri::command]
@@ -225,6 +247,11 @@ fn close_app(app: AppHandle, session: State<'_, Arc<SessionManager>>) {
 
 fn trigger_panic(app: &AppHandle) {
     hide_settings_window(app);
+    app.state::<Arc<OverlayState>>().clear_interaction_modes();
+    let _ = app.emit(
+        "interaction_mode_changed",
+        serde_json::json!({ "clickThroughDisabled": false, "phoneControl": false }),
+    );
     let panic = app.state::<Arc<PanicState>>();
     let epoch = panic.trigger();
     // 1. Hide immediately — never wait for network or phone.
@@ -290,8 +317,19 @@ fn dispatch_hotkey(app: &AppHandle, action: HotkeyAction) {
         }
         HotkeyAction::ToggleClickThrough => {
             let overlay = app.state::<Arc<OverlayState>>();
-            let disabled = overlay.toggle_click_through_disabled();
-            let _ = app.emit("click_through_changed", disabled);
+            let (disabled, phone_ctrl) = overlay.toggle_click_through_disabled();
+            let _ = app.emit(
+                "interaction_mode_changed",
+                serde_json::json!({ "clickThroughDisabled": disabled, "phoneControl": phone_ctrl }),
+            );
+        }
+        HotkeyAction::TogglePhoneControl => {
+            let overlay = app.state::<Arc<OverlayState>>();
+            let (disabled, phone_ctrl) = overlay.toggle_phone_control();
+            let _ = app.emit(
+                "interaction_mode_changed",
+                serde_json::json!({ "clickThroughDisabled": disabled, "phoneControl": phone_ctrl }),
+            );
         }
         HotkeyAction::Bigger => {
             if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
@@ -400,6 +438,7 @@ fn main() {
             update_ui_settings,
             scroll_button,
             scroll_analog,
+            touch_event,
             toggle_click_through,
             start_stream,
             stop_stream,

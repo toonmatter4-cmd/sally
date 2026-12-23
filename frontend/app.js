@@ -87,6 +87,9 @@
   // State
   var running = false;
   var frozen = false;
+  var phoneControl = false;
+  var touchActive = false;
+  var lastTouchMoveMs = 0;
   var restartingForBacklog = false;
   var decoder = null;
   var chosenCodec = "avc1.42E01F";
@@ -626,8 +629,81 @@
     showScrollWarn(String(ev.payload || "Scroll blocked by the phone"));
   });
 
-  listen("click_through_changed", function (ev) {
-    clickBadge.hidden = !Boolean(ev.payload);
+  // Phone Control mode (Ctrl+Alt+D): tap, drag/swipe, and wheel directly on the phone canvas.
+  function canvasNormCoords(ev) {
+    var r = canvas.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    var nx = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+    var ny = Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height));
+    return { x: nx, y: ny };
+  }
+
+  canvas.addEventListener("pointerdown", function (ev) {
+    if (!phoneControl || frozen || ev.button !== 0) return;
+    var pt = canvasNormCoords(ev);
+    if (!pt) return;
+    ev.preventDefault();
+    touchActive = true;
+    try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+    invoke("touch_event", { action: 0, normX: pt.x, normY: pt.y }).catch(showScrollWarn);
+  });
+
+  canvas.addEventListener("pointermove", function (ev) {
+    if (!touchActive || !phoneControl || frozen) return;
+    var now = performance.now();
+    if (now - lastTouchMoveMs < 12) return;
+    lastTouchMoveMs = now;
+    var pt = canvasNormCoords(ev);
+    if (!pt) return;
+    invoke("touch_event", { action: 2, normX: pt.x, normY: pt.y }).catch(function () {});
+  });
+
+  function endTouch(ev) {
+    if (!touchActive) return;
+    touchActive = false;
+    var pt = canvasNormCoords(ev) || { x: 0.5, y: 0.5 };
+    invoke("touch_event", { action: 1, normX: pt.x, normY: pt.y }).catch(function () {});
+  }
+
+  canvas.addEventListener("pointerup", endTouch);
+  canvas.addEventListener("pointercancel", endTouch);
+
+  canvas.addEventListener(
+    "wheel",
+    function (ev) {
+      if (!phoneControl || frozen) return;
+      ev.preventDefault();
+      if (Math.abs(ev.deltaY) >= Math.abs(ev.deltaX)) {
+        var vy = ev.deltaY < 0 ? 1.0 : -1.0;
+        invoke("scroll_analog", { delta: vy }).catch(showScrollWarn);
+      } else {
+        var vx = ev.deltaX < 0 ? 1.0 : -1.0;
+        invoke("scroll_analog", { delta: vx, axis: "x" }).catch(showScrollWarn);
+      }
+    },
+    { passive: false }
+  );
+
+  function applyInteractionMode(disabled, pc) {
+    phoneControl = Boolean(pc);
+    if (!disabled && !phoneControl) {
+      clickBadge.hidden = true;
+      clickBadge.classList.remove("control");
+      return;
+    }
+    clickBadge.hidden = false;
+    if (phoneControl) {
+      clickBadge.classList.add("control");
+      clickBadge.textContent = "Phone Control ON (Ctrl+Alt+D)";
+    } else {
+      clickBadge.classList.remove("control");
+      clickBadge.textContent = "Click-through OFF (Ctrl+Shift+D)";
+    }
+  }
+
+  listen("interaction_mode_changed", function (ev) {
+    var p = ev.payload || {};
+    applyInteractionMode(p.clickThroughDisabled, p.phoneControl);
   });
 
   // Panic (spec section 7a): clear canvas, stop accepting frames, close decoder, drop queued video.
@@ -663,7 +739,8 @@
     if (d) {
       lastDiag = d;
       protectWarn.hidden = Boolean(lastDiag.protected && lastDiag.affinity === 17);
-      clickBadge.hidden = !Boolean(lastDiag.clickThroughDisabled);
+      clickBadge.hidden = true;
+      applyInteractionMode(lastDiag.clickThroughDisabled, lastDiag.phoneControl);
     }
   }).catch(function () {});
 })();

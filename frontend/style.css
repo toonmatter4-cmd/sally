@@ -265,6 +265,11 @@ body {
   pointer-events: none;
 }
 
+#click-badge.control {
+  background: rgba(46, 204, 113, 0.92);
+  color: #0b1117;
+}
+
 #hud {
   position: absolute;
   left: 6px;
