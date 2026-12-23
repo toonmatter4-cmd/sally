@@ -10,4 +10,4 @@ dist-release/
 
 # Logs and local state
 *.log
-settings.json
+sally-settings.json
