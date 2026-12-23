@@ -42,6 +42,11 @@
     powerPreference: "high-performance",
   });
   var glTex = null;
+  var uSeeThrough = null;
+  var uCutoff = null;
+  var uBacking = null;
+  var uInvert = null;
+  var uCrop = null;
 
   function initGL() {
     if (!gl) return false;
@@ -49,8 +54,28 @@
       "attribute vec2 a_pos; varying vec2 v_uv;" +
       "void main(){ v_uv = vec2(a_pos.x*0.5+0.5, 0.5-a_pos.y*0.5); gl_Position = vec4(a_pos,0.0,1.0); }";
     var fsSrc =
-      "precision mediump float; varying vec2 v_uv; uniform sampler2D u_tex;" +
-      "void main(){ gl_FragColor = texture2D(u_tex, v_uv); }";
+      "precision mediump float;" +
+      "varying vec2 v_uv;" +
+      "uniform sampler2D u_tex;" +
+      "uniform float u_see_through;" +
+      "uniform float u_cutoff;" +
+      "uniform float u_backing;" +
+      "uniform float u_invert;" +
+      "uniform vec4 u_crop;" + // (left, top, right, bottom)
+      "void main(){" +
+      "  vec2 uv = vec2(mix(u_crop.x, 1.0 - u_crop.z, v_uv.x), mix(u_crop.y, 1.0 - u_crop.w, v_uv.y));" +
+      "  vec3 col = texture2D(u_tex, uv).rgb;" +
+      "  if (u_invert > 0.5) { col = 1.0 - col; }" +
+      "  if (u_see_through > 0.5) {" +
+      "    float luma = dot(col, vec3(0.299, 0.587, 0.114));" +
+      "    float a = smoothstep(u_cutoff * 0.65, u_cutoff + 0.08, luma);" +
+      "    float out_a = clamp(a + (1.0 - a) * u_backing, 0.0, 1.0);" +
+      "    vec3 out_rgb = mix(vec3(0.05, 0.06, 0.08), col, a);" +
+      "    gl_FragColor = vec4(out_rgb * out_a, out_a);" +
+      "  } else {" +
+      "    gl_FragColor = vec4(col, 1.0);" +
+      "  }" +
+      "}";
     function compile(type, src) {
       var s = gl.createShader(type);
       gl.shaderSource(s, src);
@@ -62,6 +87,12 @@
     gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
     gl.linkProgram(prog);
     gl.useProgram(prog);
+
+    uSeeThrough = gl.getUniformLocation(prog, "u_see_through");
+    uCutoff = gl.getUniformLocation(prog, "u_cutoff");
+    uBacking = gl.getUniformLocation(prog, "u_backing");
+    uInvert = gl.getUniformLocation(prog, "u_invert");
+    uCrop = gl.getUniformLocation(prog, "u_crop");
 
     var buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -152,6 +183,64 @@
     }
   }
 
+  var lookSettings = {
+    mode: "seethrough",
+    darkCutoff: 18,
+    backingPercent: 35,
+    opacityPercent: 100,
+    autoFlip: true,
+    trimTop: 0,
+    trimBottom: 0,
+    trimLeft: 0,
+    trimRight: 0,
+  };
+  var autoInverted = false;
+  var flipCandidateSince = 0;
+  var lastLumaSampleMs = 0;
+  var probeCanvas = document.createElement("canvas");
+  probeCanvas.width = 16;
+  probeCanvas.height = 16;
+  var probeCtx = probeCanvas.getContext("2d", { willReadFrequently: true });
+
+  function applyLookCss() {
+    canvas.style.opacity = String((lookSettings.opacityPercent || 100) / 100);
+    var stage = document.getElementById("stage");
+    stage.style.background =
+      lookSettings.mode === "solid" ? "rgba(10, 14, 20, 0.85)" : "transparent";
+  }
+
+  function updateAutoFlip(frame) {
+    if (!lookSettings.autoFlip || !probeCtx) {
+      autoInverted = false;
+      flipCandidateSince = 0;
+      return;
+    }
+    var now = performance.now();
+    if (now - lastLumaSampleMs < 400) return;
+    lastLumaSampleMs = now;
+    try {
+      probeCtx.drawImage(frame, 0, 0, 16, 16);
+      var data = probeCtx.getImageData(0, 0, 16, 16).data;
+      var sum = 0;
+      for (var i = 0; i < data.length; i += 4) {
+        sum += data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+      }
+      var avg = sum / (256 * 255);
+      // Hysteresis: flip ON above 0.72, OFF below 0.55, held for >= 600 ms.
+      var wantFlip = autoInverted ? avg > 0.55 : avg > 0.72;
+      if (wantFlip !== autoInverted) {
+        if (flipCandidateSince === 0) {
+          flipCandidateSince = now;
+        } else if (now - flipCandidateSince >= 600) {
+          autoInverted = wantFlip;
+          flipCandidateSince = 0;
+        }
+      } else {
+        flipCandidateSince = 0;
+      }
+    } catch (e) {}
+  }
+
   function drawNewest() {
     rafScheduled = false;
     var frame = pendingFrame;
@@ -165,12 +254,17 @@
     }
 
     var t0 = performance.now();
+    updateAutoFlip(frame);
     if (gl) {
       var stage = document.getElementById("stage");
       var cw = stage.clientWidth;
       var ch = stage.clientHeight;
-      var fw = frame.displayWidth;
-      var fh = frame.displayHeight;
+      var cropL = (lookSettings.trimLeft || 0) / 100;
+      var cropR = (lookSettings.trimRight || 0) / 100;
+      var cropT = (lookSettings.trimTop || 0) / 100;
+      var cropB = (lookSettings.trimBottom || 0) / 100;
+      var fw = frame.displayWidth * Math.max(0.1, 1 - cropL - cropR);
+      var fh = frame.displayHeight * Math.max(0.1, 1 - cropT - cropB);
       if (cw > 0 && ch > 0 && fw > 0 && fh > 0) {
         var scale = Math.min(cw / fw, ch / fh);
         var dw = Math.max(1, Math.round(fw * scale));
@@ -180,6 +274,13 @@
           canvas.height = dh;
         }
         gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.uniform1f(uSeeThrough, lookSettings.mode === "solid" ? 0.0 : 1.0);
+        gl.uniform1f(uCutoff, (lookSettings.darkCutoff || 18) / 100);
+        gl.uniform1f(uBacking, (lookSettings.backingPercent || 0) / 100);
+        gl.uniform1f(uInvert, autoInverted ? 1.0 : 0.0);
+        gl.uniform4f(uCrop, cropL, cropT, cropR, cropB);
         gl.bindTexture(gl.TEXTURE_2D, glTex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -625,6 +726,12 @@
     applyUiVisibility(ev.payload);
   });
 
+  listen("look_settings_changed", function (ev) {
+    if (!ev.payload) return;
+    lookSettings = ev.payload;
+    applyLookCss();
+  });
+
   listen("scroll_error", function (ev) {
     showScrollWarn(String(ev.payload || "Scroll blocked by the phone"));
   });
@@ -733,6 +840,10 @@
       if (!s) return;
       if (s.scroll && s.scroll.side) applyScrollSide(s.scroll.side);
       if (s.ui) applyUiVisibility(s.ui);
+      if (s.look) {
+        lookSettings = s.look;
+        applyLookCss();
+      }
     })
     .catch(function () {});
   invoke("get_diag").then(function (d) {

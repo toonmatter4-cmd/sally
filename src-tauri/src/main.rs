@@ -11,7 +11,9 @@ use sally::overlay::{
 };
 use sally::panic::PanicState;
 use sally::session::SessionManager;
-use sally::settings_store::{QualitySettings, ScrollSettings, Settings, SettingsState, UiSettings};
+use sally::settings_store::{
+    LookSettings, QualitySettings, ScrollSettings, Settings, SettingsState, UiSettings,
+};
 use sally::status::StatusSnapshot;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -185,6 +187,21 @@ fn wifi_connect(
     });
     session.set_preferred_serial(Some(addr.trim().to_string()));
     Ok(msg)
+}
+
+#[tauri::command]
+fn update_look_settings(
+    look: LookSettings,
+    app: AppHandle,
+    settings: State<'_, Arc<SettingsState>>,
+) -> Result<LookSettings, String> {
+    let mut clean = look;
+    clean.sanitize();
+    settings.update_and_save(|s| {
+        s.look = clean.clone();
+    })?;
+    let _ = app.emit("look_settings_changed", clean.clone());
+    Ok(clean)
 }
 
 #[tauri::command]
@@ -412,7 +429,21 @@ fn dispatch_hotkey(app: &AppHandle, action: HotkeyAction) {
             let _ = app.emit("quality_settings_changed", next);
         }
         HotkeyAction::LookToggle => {
-            let _ = app.emit("hotkey_stub", action.id());
+            let settings = app.state::<Arc<SettingsState>>();
+            let cur = settings.snapshot().look;
+            let next_mode = if cur.mode == "solid" {
+                "seethrough"
+            } else {
+                "solid"
+            };
+            let next = LookSettings {
+                mode: next_mode.to_string(),
+                ..cur
+            };
+            let _ = settings.update_and_save(|s| {
+                s.look = next.clone();
+            });
+            let _ = app.emit("look_settings_changed", next);
         }
         HotkeyAction::Quit => {
             let session = app.state::<Arc<SessionManager>>();
@@ -501,6 +532,7 @@ fn main() {
             get_settings,
             update_scroll_settings,
             update_quality_settings,
+            update_look_settings,
             wifi_pair,
             wifi_connect,
             update_ui_settings,

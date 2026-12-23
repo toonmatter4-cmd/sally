@@ -19,6 +19,23 @@
   var customFps = document.getElementById("custom-fps");
   var customBitrate = document.getElementById("custom-bitrate");
   var qualityApplyBtn = document.getElementById("quality-apply-btn");
+  var lookMode = document.getElementById("look-mode");
+  var lookCutoff = document.getElementById("look-cutoff");
+  var lookCutoffVal = document.getElementById("look-cutoff-val");
+  var lookBacking = document.getElementById("look-backing");
+  var lookBackingVal = document.getElementById("look-backing-val");
+  var lookOpacity = document.getElementById("look-opacity");
+  var lookOpacityVal = document.getElementById("look-opacity-val");
+  var lookAutoflip = document.getElementById("look-autoflip");
+  var trimTop = document.getElementById("trim-top");
+  var trimTopVal = document.getElementById("trim-top-val");
+  var trimBottom = document.getElementById("trim-bottom");
+  var trimBottomVal = document.getElementById("trim-bottom-val");
+  var trimLeft = document.getElementById("trim-left");
+  var trimLeftVal = document.getElementById("trim-left-val");
+  var trimRight = document.getElementById("trim-right");
+  var trimRightVal = document.getElementById("trim-right-val");
+  var trimResetBtn = document.getElementById("trim-reset-btn");
   var smallerBtn = document.getElementById("smaller-btn");
   var biggerBtn = document.getElementById("bigger-btn");
   var scrollSpeed = document.getElementById("scroll-speed");
@@ -94,6 +111,45 @@
     customQuality.hidden = qualityMode.value !== "custom";
   });
 
+  function saveLook() {
+    lookCutoffVal.textContent = lookCutoff.value + "%";
+    lookBackingVal.textContent = lookBacking.value + "%";
+    lookOpacityVal.textContent = lookOpacity.value + "%";
+    trimTopVal.textContent = trimTop.value + "%";
+    trimBottomVal.textContent = trimBottom.value + "%";
+    trimLeftVal.textContent = trimLeft.value + "%";
+    trimRightVal.textContent = trimRight.value + "%";
+    invoke("update_look_settings", {
+      look: {
+        mode: lookMode.value,
+        darkCutoff: Number(lookCutoff.value),
+        backingPercent: Number(lookBacking.value),
+        opacityPercent: Number(lookOpacity.value),
+        autoFlip: lookAutoflip.checked,
+        trimTop: Number(trimTop.value),
+        trimBottom: Number(trimBottom.value),
+        trimLeft: Number(trimLeft.value),
+        trimRight: Number(trimRight.value),
+      },
+    }).catch(function () {});
+  }
+
+  [lookMode, lookAutoflip].forEach(function (el) {
+    el.addEventListener("change", saveLook);
+  });
+  [lookCutoff, lookBacking, lookOpacity, trimTop, trimBottom, trimLeft, trimRight].forEach(
+    function (el) {
+      el.addEventListener("input", saveLook);
+    }
+  );
+  trimResetBtn.addEventListener("click", function () {
+    trimTop.value = "0";
+    trimBottom.value = "0";
+    trimLeft.value = "0";
+    trimRight.value = "0";
+    saveLook();
+  });
+
   qualityApplyBtn.addEventListener("click", function () {
     invoke("update_quality_settings", {
       quality: {
@@ -153,10 +209,33 @@
     customQuality.hidden = ev.payload.mode !== "custom";
   });
 
+  listen("look_settings_changed", function (ev) {
+    if (!ev.payload) return;
+    lookMode.value = ev.payload.mode;
+  });
+
   invoke("get_status").then(renderStatus).catch(function () {});
   invoke("get_settings")
     .then(function (s) {
       if (!s) return;
+      if (s.look) {
+        lookMode.value = s.look.mode;
+        lookCutoff.value = String(s.look.darkCutoff);
+        lookCutoffVal.textContent = s.look.darkCutoff + "%";
+        lookBacking.value = String(s.look.backingPercent);
+        lookBackingVal.textContent = s.look.backingPercent + "%";
+        lookOpacity.value = String(s.look.opacityPercent);
+        lookOpacityVal.textContent = s.look.opacityPercent + "%";
+        lookAutoflip.checked = Boolean(s.look.autoFlip);
+        trimTop.value = String(s.look.trimTop);
+        trimTopVal.textContent = s.look.trimTop + "%";
+        trimBottom.value = String(s.look.trimBottom);
+        trimBottomVal.textContent = s.look.trimBottom + "%";
+        trimLeft.value = String(s.look.trimLeft);
+        trimLeftVal.textContent = s.look.trimLeft + "%";
+        trimRight.value = String(s.look.trimRight);
+        trimRightVal.textContent = s.look.trimRight + "%";
+      }
       if (s.lastWifiAddr) wifiAddr.value = s.lastWifiAddr;
       if (s.quality) {
         qualityMode.value = s.quality.mode;

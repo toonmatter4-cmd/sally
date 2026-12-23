@@ -153,6 +153,58 @@ impl Default for UiSettings {
     }
 }
 
+/// Visual presentation settings (spec section 7).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LookSettings {
+    /// `"seethrough"` (default) or `"solid"`.
+    pub mode: String,
+    /// Dark pixel transparency cutoff (`0..=100`, default `18`).
+    pub dark_cutoff: u32,
+    /// Faint dark backing layer behind see-through text (`0..=90`, default `35`).
+    pub backing_percent: u32,
+    /// Overall card opacity (`20..=100`, default `100`).
+    pub opacity_percent: u32,
+    /// Invert mostly-white phone screens automatically (with hysteresis).
+    pub auto_flip: bool,
+    /// Trim percentages (`0..=45` each edge).
+    pub trim_top: u32,
+    pub trim_bottom: u32,
+    pub trim_left: u32,
+    pub trim_right: u32,
+}
+
+impl Default for LookSettings {
+    fn default() -> Self {
+        Self {
+            mode: "seethrough".to_string(),
+            dark_cutoff: 18,
+            backing_percent: 35,
+            opacity_percent: 100,
+            auto_flip: true,
+            trim_top: 0,
+            trim_bottom: 0,
+            trim_left: 0,
+            trim_right: 0,
+        }
+    }
+}
+
+impl LookSettings {
+    pub fn sanitize(&mut self) {
+        if !matches!(self.mode.as_str(), "seethrough" | "solid") {
+            self.mode = "seethrough".to_string();
+        }
+        self.dark_cutoff = self.dark_cutoff.clamp(0, 100);
+        self.backing_percent = self.backing_percent.clamp(0, 90);
+        self.opacity_percent = self.opacity_percent.clamp(20, 100);
+        self.trim_top = self.trim_top.clamp(0, 45);
+        self.trim_bottom = self.trim_bottom.clamp(0, 45);
+        self.trim_left = self.trim_left.clamp(0, 45);
+        self.trim_right = self.trim_right.clamp(0, 45);
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -162,6 +214,7 @@ pub struct Settings {
     pub window: WindowGeometry,
     pub scroll: ScrollSettings,
     pub quality: QualitySettings,
+    pub look: LookSettings,
     pub ui: UiSettings,
     pub hotkeys: BTreeMap<String, String>,
 }
@@ -179,6 +232,7 @@ impl Default for Settings {
             window: WindowGeometry::default(),
             scroll: ScrollSettings::default(),
             quality: QualitySettings::default(),
+            look: LookSettings::default(),
             ui: UiSettings::default(),
             hotkeys,
         }
@@ -190,6 +244,7 @@ impl Settings {
         self.window.clamp();
         self.scroll.sanitize();
         self.quality.sanitize();
+        self.look.sanitize();
         self.last_wifi_addr = self
             .last_wifi_addr
             .as_deref()

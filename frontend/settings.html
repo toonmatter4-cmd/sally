@@ -86,6 +86,56 @@
     </section>
 
     <section class="card">
+      <h2>Picture look (Ctrl+Alt+T flips See-through / Solid)</h2>
+      <div class="field">
+        <label for="look-mode">Mode</label>
+        <select id="look-mode">
+          <option value="seethrough">See-through (transparent dark)</option>
+          <option value="solid">Solid (normal picture)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="look-cutoff">Dark cut-off: <span id="look-cutoff-val">18%</span></label>
+        <input id="look-cutoff" type="range" min="0" max="100" value="18" />
+      </div>
+      <div class="field">
+        <label for="look-backing">Dark backing: <span id="look-backing-val">35%</span></label>
+        <input id="look-backing" type="range" min="0" max="90" value="35" />
+      </div>
+      <div class="field">
+        <label for="look-opacity">Card opacity: <span id="look-opacity-val">100%</span></label>
+        <input id="look-opacity" type="range" min="20" max="100" value="100" />
+      </div>
+      <label class="check">
+        <input id="look-autoflip" type="checkbox" checked />
+        Auto-flip mostly white pages (invert)
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>Trim edges (hide status / address bars)</h2>
+      <div class="field">
+        <label for="trim-top">Top: <span id="trim-top-val">0%</span></label>
+        <input id="trim-top" type="range" min="0" max="45" value="0" />
+      </div>
+      <div class="field">
+        <label for="trim-bottom">Bottom: <span id="trim-bottom-val">0%</span></label>
+        <input id="trim-bottom" type="range" min="0" max="45" value="0" />
+      </div>
+      <div class="field">
+        <label for="trim-left">Left: <span id="trim-left-val">0%</span></label>
+        <input id="trim-left" type="range" min="0" max="45" value="0" />
+      </div>
+      <div class="field">
+        <label for="trim-right">Right: <span id="trim-right-val">0%</span></label>
+        <input id="trim-right" type="range" min="0" max="45" value="0" />
+      </div>
+      <div class="row">
+        <button id="trim-reset-btn" type="button" class="secondary">Reset trim</button>
+      </div>
+    </section>
+
+    <section class="card">
       <h2>Card size</h2>
       <p class="hint">
         Resize while keeping the phone shape (or drag the ◢ corner grip, or use
