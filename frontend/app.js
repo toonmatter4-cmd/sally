@@ -364,6 +364,17 @@
     scrollStrip.classList.toggle("right", side !== "left");
   }
 
+  function applyUiVisibility(ui) {
+    if (!ui) return;
+    freezeBtn.hidden = ui.showFreezeBtn === false;
+    toggleBtn.hidden = ui.showStartBtn === false;
+    hideBtn.hidden = ui.showHideBtn === false;
+    scrollStrip.hidden = ui.showSideBar === false;
+    hscrollStrip.hidden = ui.showBottomBar === false;
+    hud.style.bottom = hscrollStrip.hidden ? "8px" : "34px";
+    reportRects();
+  }
+
   // Side scroll strip: buttons, wheel, and drag.
   scrollUpBtn.addEventListener("click", function () {
     if (frozen) return;
@@ -607,6 +618,10 @@
     if (ev.payload && ev.payload.side) applyScrollSide(ev.payload.side);
   });
 
+  listen("ui_settings_changed", function (ev) {
+    applyUiVisibility(ev.payload);
+  });
+
   listen("scroll_error", function (ev) {
     showScrollWarn(String(ev.payload || "Scroll blocked by the phone"));
   });
@@ -639,7 +654,9 @@
   invoke("get_status").then(applyStatus).catch(function () {});
   invoke("get_settings")
     .then(function (s) {
-      if (s && s.scroll && s.scroll.side) applyScrollSide(s.scroll.side);
+      if (!s) return;
+      if (s.scroll && s.scroll.side) applyScrollSide(s.scroll.side);
+      if (s.ui) applyUiVisibility(s.ui);
     })
     .catch(function () {});
   invoke("get_diag").then(function (d) {

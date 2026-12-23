@@ -14,7 +14,28 @@
   var scrollStep = document.getElementById("scroll-step");
   var scrollSide = document.getElementById("scroll-side");
   var scrollReverse = document.getElementById("scroll-reverse");
+  var uiFreeze = document.getElementById("ui-freeze");
+  var uiStart = document.getElementById("ui-start");
+  var uiHide = document.getElementById("ui-hide");
+  var uiSide = document.getElementById("ui-side");
+  var uiBottom = document.getElementById("ui-bottom");
   var closeBtn = document.getElementById("close-btn");
+
+  function saveUi() {
+    invoke("update_ui_settings", {
+      ui: {
+        showFreezeBtn: uiFreeze.checked,
+        showStartBtn: uiStart.checked,
+        showHideBtn: uiHide.checked,
+        showSideBar: uiSide.checked,
+        showBottomBar: uiBottom.checked,
+      },
+    }).catch(function () {});
+  }
+
+  [uiFreeze, uiStart, uiHide, uiSide, uiBottom].forEach(function (el) {
+    el.addEventListener("change", saveUi);
+  });
 
   function saveScroll() {
     scrollSpeedVal.textContent = scrollSpeed.value + "%";
@@ -76,12 +97,21 @@
   invoke("get_status").then(renderStatus).catch(function () {});
   invoke("get_settings")
     .then(function (s) {
-      if (!s || !s.scroll) return;
-      scrollSpeed.value = String(s.scroll.speedPercent);
-      scrollSpeedVal.textContent = s.scroll.speedPercent + "%";
-      scrollStep.value = s.scroll.buttonStep;
-      scrollSide.value = s.scroll.side;
-      scrollReverse.checked = Boolean(s.scroll.reverse);
+      if (!s) return;
+      if (s.scroll) {
+        scrollSpeed.value = String(s.scroll.speedPercent);
+        scrollSpeedVal.textContent = s.scroll.speedPercent + "%";
+        scrollStep.value = s.scroll.buttonStep;
+        scrollSide.value = s.scroll.side;
+        scrollReverse.checked = Boolean(s.scroll.reverse);
+      }
+      if (s.ui) {
+        uiFreeze.checked = s.ui.showFreezeBtn !== false;
+        uiStart.checked = s.ui.showStartBtn !== false;
+        uiHide.checked = s.ui.showHideBtn !== false;
+        uiSide.checked = s.ui.showSideBar !== false;
+        uiBottom.checked = s.ui.showBottomBar !== false;
+      }
     })
     .catch(function () {});
 })();

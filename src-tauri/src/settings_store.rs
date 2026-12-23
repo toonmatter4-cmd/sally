@@ -67,11 +67,34 @@ impl ScrollSettings {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
+pub struct UiSettings {
+    pub show_freeze_btn: bool,
+    pub show_start_btn: bool,
+    pub show_hide_btn: bool,
+    pub show_side_bar: bool,
+    pub show_bottom_bar: bool,
+}
+
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self {
+            show_freeze_btn: true,
+            show_start_btn: true,
+            show_hide_btn: true,
+            show_side_bar: true,
+            show_bottom_bar: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub scrcpy_folder: Option<String>,
     pub preferred_serial: Option<String>,
     pub window: WindowGeometry,
     pub scroll: ScrollSettings,
+    pub ui: UiSettings,
     pub hotkeys: BTreeMap<String, String>,
 }
 
@@ -86,6 +109,7 @@ impl Default for Settings {
             preferred_serial: None,
             window: WindowGeometry::default(),
             scroll: ScrollSettings::default(),
+            ui: UiSettings::default(),
             hotkeys,
         }
     }

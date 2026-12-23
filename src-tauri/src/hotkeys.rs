@@ -89,7 +89,7 @@ impl HotkeyAction {
             Self::LookToggle => "Ctrl+Alt+T",
             Self::ScrollUp => "Ctrl+Alt+I",
             Self::ScrollDown => "Ctrl+Alt+K",
-            Self::ToggleClickThrough => "Ctrl+Shift+D",
+            Self::ToggleClickThrough => "Ctrl+Alt+D",
             Self::Bigger => "Ctrl+Alt+=",
             Self::Smaller => "Ctrl+Alt+-",
             Self::Settings => "Ctrl+Alt+.",

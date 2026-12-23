@@ -31,7 +31,7 @@
         "title": "sally Settings",
         "url": "settings.html",
         "width": 420,
-        "height": 340,
+        "height": 490,
         "resizable": true,
         "decorations": true,
         "transparent": false,

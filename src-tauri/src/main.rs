@@ -11,7 +11,7 @@ use sally::overlay::{
 };
 use sally::panic::PanicState;
 use sally::session::SessionManager;
-use sally::settings_store::{ScrollSettings, Settings, SettingsState};
+use sally::settings_store::{ScrollSettings, Settings, SettingsState, UiSettings};
 use sally::status::StatusSnapshot;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -136,6 +136,19 @@ fn update_scroll_settings(
     })?;
     let _ = app.emit("scroll_settings_changed", clean.clone());
     Ok(clean)
+}
+
+#[tauri::command]
+fn update_ui_settings(
+    ui: UiSettings,
+    app: AppHandle,
+    settings: State<'_, Arc<SettingsState>>,
+) -> Result<UiSettings, String> {
+    settings.update_and_save(|s| {
+        s.ui = ui.clone();
+    })?;
+    let _ = app.emit("ui_settings_changed", ui.clone());
+    Ok(ui)
 }
 
 #[tauri::command]
@@ -384,6 +397,7 @@ fn main() {
             hide_settings,
             get_settings,
             update_scroll_settings,
+            update_ui_settings,
             scroll_button,
             scroll_analog,
             toggle_click_through,
