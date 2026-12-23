@@ -9,9 +9,14 @@
 
   var dot = document.getElementById("dot");
   var statusText = document.getElementById("status-text");
+  var freezeBtn = document.getElementById("freeze-btn");
+  var smallerBtn = document.getElementById("smaller-btn");
+  var biggerBtn = document.getElementById("bigger-btn");
   var folderBtn = document.getElementById("folder-btn");
   var toggleBtn = document.getElementById("toggle-btn");
+  var hideBtn = document.getElementById("hide-btn");
   var closeBtn = document.getElementById("close-btn");
+  var resizeGrip = document.getElementById("resize-grip");
   var deviceBar = document.getElementById("device-bar");
   var deviceSelect = document.getElementById("device-select");
   var canvas = document.getElementById("video-canvas");
@@ -70,6 +75,7 @@
 
   // State
   var running = false;
+  var frozen = false;
   var restartingForBacklog = false;
   var decoder = null;
   var chosenCodec = "avc1.42E01F";
@@ -84,7 +90,6 @@
   var lastStatus = { state: "disconnected", message: "adb folder not set", adbPath: "", adbVersion: "" };
 
   // Metrics: `replacedDecoded` counts ONLY decoded VideoFrames replaced before drawing.
-  // Encoded packets are NEVER dropped individually.
   var arrAvg = 0;
   var decAvg = 0;
   var drawAvg = 0;
@@ -96,6 +101,13 @@
 
   function ema(prev, val) {
     return prev === 0 ? val : prev * 0.85 + val * 0.15;
+  }
+
+  function clearCanvas() {
+    if (gl) {
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
   }
 
   function updateHud() {
@@ -131,6 +143,12 @@
     var frame = pendingFrame;
     pendingFrame = null;
     if (!frame) return;
+
+    if (frozen) {
+      // Keep the displayed frame untouched; close incoming frames immediately.
+      frame.close();
+      return;
+    }
 
     var t0 = performance.now();
     if (gl) {
@@ -252,8 +270,6 @@
 
     if (!decoder || decoder.state !== "configured") return;
 
-    // Never drop encoded packets at random. If a real backlog builds up,
-    // cleanly reset and restart the stream for a fresh key frame.
     if (decoder.decodeQueueSize > 8 && !restartingForBacklog) {
       restartingForBacklog = true;
       backlogResets += 1;
@@ -311,9 +327,24 @@
     await invoke("stop_stream").catch(function () {});
   }
 
+  function applyFreezeUi() {
+    freezeBtn.classList.toggle("active", frozen);
+    if (frozen) {
+      dot.className = "dot amber";
+      statusText.textContent = "FROZEN";
+    } else {
+      applyStatus(lastStatus);
+    }
+  }
+
   function applyStatus(s) {
     if (!s) return;
     lastStatus = s;
+    if (frozen) {
+      dot.className = "dot amber";
+      statusText.textContent = "FROZEN";
+      return;
+    }
     dot.className = "dot " + P.dotClassForState(s.state);
 
     if (s.state === "live") {
@@ -344,16 +375,31 @@
     reportRects();
   }
 
+  // Controls
+  freezeBtn.addEventListener("click", function () {
+    invoke("toggle_freeze").catch(function () {});
+  });
+
+  smallerBtn.addEventListener("click", function () {
+    invoke("step_card_size", { deltaPx: -48 }).catch(function () {});
+  });
+
+  biggerBtn.addEventListener("click", function () {
+    invoke("step_card_size", { deltaPx: 48 }).catch(function () {});
+  });
+
   folderBtn.addEventListener("click", async function () {
     try {
       var info = await invoke("choose_scrcpy_folder");
-      if (info) {
-        updateHud();
-      }
+      if (info) updateHud();
     } catch (e) {
       dot.className = "dot red";
       statusText.textContent = String(e);
     }
+  });
+
+  hideBtn.addEventListener("click", function () {
+    invoke("hide_overlay").catch(function () {});
   });
 
   deviceSelect.addEventListener("change", function () {
@@ -371,6 +417,33 @@
     running = false;
     closeDecoder();
     invoke("close_app").catch(function () {});
+  });
+
+  // Corner resize grip keeping phone aspect ratio.
+  var resizing = false;
+  var resizeStartY = 0;
+  var resizeStartH = 0;
+  var lastResizeCall = 0;
+
+  resizeGrip.addEventListener("mousedown", function (ev) {
+    ev.preventDefault();
+    resizing = true;
+    resizeStartY = ev.screenY;
+    resizeStartH = window.innerHeight;
+  });
+
+  window.addEventListener("mousemove", function (ev) {
+    if (!resizing) return;
+    var now = performance.now();
+    if (now - lastResizeCall < 35) return;
+    lastResizeCall = now;
+    var nextH = Math.max(260, Math.round(resizeStartH + (ev.screenY - resizeStartY)));
+    var aspect = sessionW > 0 && sessionH > 0 ? sessionW / sessionH : 1260 / 2800;
+    invoke("resize_card", { heightPx: nextH, aspect: aspect }).catch(function () {});
+  });
+
+  window.addEventListener("mouseup", function () {
+    resizing = false;
   });
 
   function reportRects() {
@@ -392,6 +465,7 @@
     invoke("set_interactive_rects", { rects: rects }).catch(function () {});
   }
 
+  // Events from Rust
   listen("status", function (ev) {
     applyStatus(ev.payload);
   });
@@ -400,6 +474,28 @@
     if (!ev.payload) return;
     lastDiag = ev.payload;
     protectWarn.hidden = Boolean(lastDiag.protected && lastDiag.affinity === 17);
+  });
+
+  listen("freeze_changed", function (ev) {
+    frozen = Boolean(ev.payload);
+    applyFreezeUi();
+  });
+
+  // Panic (spec section 7a): clear canvas, stop accepting frames, close decoder, drop queued video.
+  listen("panic_clear", function () {
+    running = false;
+    frozen = false;
+    spsPps = null;
+    toggleBtn.textContent = "Start";
+    freezeBtn.classList.remove("active");
+    closeDecoder();
+    clearCanvas();
+  });
+
+  listen("reconnect_after_panic", function () {
+    if (lastStatus.adbPath) {
+      start();
+    }
   });
 
   window.addEventListener("resize", reportRects);

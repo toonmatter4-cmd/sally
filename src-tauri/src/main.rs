@@ -2,17 +2,24 @@
 
 use sally::adb::{pick_scrcpy_folder, ScrcpyFolderInfo};
 use sally::hit_test::Rect;
+use sally::hotkeys::{self, HotkeyAction, HotkeyState};
 use sally::log::{init_file_appender, LogEntry, LogRing, RingLayer};
-use sally::overlay::{apply_flags, place_top_right, spawn_hit_test, OverlayDiag, OverlayState};
+use sally::overlay::{
+    apply_flags, restore_geometry, scale_card, set_card_height, spawn_hit_test, OverlayDiag,
+    OverlayState,
+};
+use sally::panic::PanicState;
 use sally::session::SessionManager;
+use sally::settings_store::SettingsState;
 use sally::status::StatusSnapshot;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tracing_subscriber::prelude::*;
 
 const OVERLAY_LABEL: &str = "overlay";
+const RESIZE_STEP_PX: i32 = 48;
 
 #[tauri::command]
 fn set_interactive_rects(rects: Vec<Rect>, state: State<'_, Arc<OverlayState>>) {
@@ -35,26 +42,74 @@ fn get_logs(ring: State<'_, Arc<LogRing>>) -> Vec<LogEntry> {
 }
 
 #[tauri::command]
+fn get_failed_hotkeys(hk: State<'_, Arc<HotkeyState>>) -> Vec<String> {
+    hk.failed.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+#[tauri::command]
 fn choose_scrcpy_folder(
-    app: AppHandle,
+    settings: State<'_, Arc<SettingsState>>,
     session: State<'_, Arc<SessionManager>>,
 ) -> Result<Option<ScrcpyFolderInfo>, String> {
     let Some(path) = pick_scrcpy_folder() else {
         return Ok(None);
     };
     let info = session.set_scrcpy_folder(&path)?;
-    save_saved_folder(&app, &info.folder);
+    let _ = settings.update_and_save(|s| {
+        s.scrcpy_folder = Some(info.folder.clone());
+    });
     Ok(Some(info))
 }
 
 #[tauri::command]
-fn select_device(serial: String, session: State<'_, Arc<SessionManager>>) {
-    session.set_preferred_serial(Some(serial));
+fn select_device(
+    serial: String,
+    settings: State<'_, Arc<SettingsState>>,
+    session: State<'_, Arc<SessionManager>>,
+) {
+    session.set_preferred_serial(Some(serial.clone()));
+    let _ = settings.update_and_save(|s| {
+        s.preferred_serial = Some(serial);
+    });
 }
 
 #[tauri::command]
 fn report_decoder_unsupported(session: State<'_, Arc<SessionManager>>) {
     session.report_decoder_unsupported();
+}
+
+#[tauri::command]
+fn resize_card(
+    height_px: u32,
+    aspect: f64,
+    app: AppHandle,
+    settings: State<'_, Arc<SettingsState>>,
+) {
+    if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
+        set_card_height(&w, settings.inner(), height_px, aspect);
+    }
+}
+
+#[tauri::command]
+fn step_card_size(delta_px: i32, app: AppHandle, settings: State<'_, Arc<SettingsState>>) {
+    if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
+        scale_card(&w, settings.inner(), delta_px);
+    }
+}
+
+#[tauri::command]
+fn toggle_freeze(app: AppHandle, panic: State<'_, Arc<PanicState>>) -> bool {
+    let frozen = panic.toggle_freeze();
+    let _ = app.emit("freeze_changed", frozen);
+    frozen
+}
+
+#[tauri::command]
+fn hide_overlay(app: AppHandle, panic: State<'_, Arc<PanicState>>) {
+    panic.set_visible(false);
+    if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
+        let _ = w.hide();
+    }
 }
 
 #[tauri::command]
@@ -77,39 +132,92 @@ fn close_app(app: AppHandle, session: State<'_, Arc<SessionManager>>) {
     app.exit(0);
 }
 
-fn config_path(app: &AppHandle) -> Option<PathBuf> {
-    app.path()
-        .app_config_dir()
-        .ok()
-        .map(|d| d.join("sally-config.json"))
-}
-
-fn load_saved_folder(app: &AppHandle) -> Option<PathBuf> {
-    let p = config_path(app)?;
-    let raw = std::fs::read_to_string(p).ok()?;
-    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
-    v.get("scrcpyFolder")
-        .and_then(|s| s.as_str())
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-}
-
-fn save_saved_folder(app: &AppHandle, folder: &str) {
-    let Some(p) = config_path(app) else { return };
-    if let Some(parent) = p.parent() {
-        let _ = std::fs::create_dir_all(parent);
+fn trigger_panic(app: &AppHandle) {
+    let panic = app.state::<Arc<PanicState>>();
+    let epoch = panic.trigger();
+    // 1. Hide immediately — never wait for network or phone.
+    if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
+        let _ = w.hide();
     }
-    let json = serde_json::json!({ "scrcpyFolder": folder }).to_string();
-    let _ = std::fs::write(p, json);
+    // 2. Tell webview to clear canvas, close decoder, and drop queued video.
+    let _ = app.emit("panic_clear", epoch);
+    // 3. Disconnect on a background thread.
+    let session = Arc::clone(&app.state::<Arc<SessionManager>>());
+    std::thread::spawn(move || {
+        session.stop();
+    });
+    tracing::info!(
+        action = "panic",
+        "panic triggered; overlay hidden and disconnecting"
+    );
+}
+
+fn toggle_show_hide(app: &AppHandle) {
+    let panic = app.state::<Arc<PanicState>>();
+    let overlay_state = app.state::<Arc<OverlayState>>();
+    if panic.is_visible() {
+        panic.set_visible(false);
+        if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
+            let _ = w.hide();
+        }
+    } else {
+        let was_panicked = panic.is_panicked();
+        panic.clear_panic_on_show();
+        if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
+            apply_flags(&w, overlay_state.inner());
+            let _ = w.show();
+        }
+        if was_panicked {
+            let _ = app.emit("reconnect_after_panic", true);
+        }
+    }
+}
+
+fn dispatch_hotkey(app: &AppHandle, action: HotkeyAction) {
+    match action {
+        HotkeyAction::ShowHide => toggle_show_hide(app),
+        HotkeyAction::Panic => trigger_panic(app),
+        HotkeyAction::Freeze => {
+            let panic = app.state::<Arc<PanicState>>();
+            let frozen = panic.toggle_freeze();
+            let _ = app.emit("freeze_changed", frozen);
+        }
+        HotkeyAction::Bigger => {
+            if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
+                let settings = app.state::<Arc<SettingsState>>();
+                scale_card(&w, settings.inner(), RESIZE_STEP_PX);
+            }
+        }
+        HotkeyAction::Smaller => {
+            if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
+                let settings = app.state::<Arc<SettingsState>>();
+                scale_card(&w, settings.inner(), -RESIZE_STEP_PX);
+            }
+        }
+        HotkeyAction::QualityToggle
+        | HotkeyAction::LookToggle
+        | HotkeyAction::ScrollUp
+        | HotkeyAction::ScrollDown
+        | HotkeyAction::Settings => {
+            let _ = app.emit("hotkey_stub", action.id());
+        }
+        HotkeyAction::Quit => {
+            let session = app.state::<Arc<SessionManager>>();
+            session.stop();
+            app.exit(0);
+        }
+    }
 }
 
 fn main() {
     let ring = Arc::new(LogRing::default());
-    let log_dir = std::env::var_os("LOCALAPPDATA")
+    let base_dir = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("sally")
-        .join("logs");
+        .join("sally");
+    let log_dir = base_dir.join("logs");
+    let settings_path = base_dir.join("sally-settings.json");
+
     let _log_guard = match init_file_appender(&log_dir) {
         Ok((non_blocking, guard)) => {
             let sub = tracing_subscriber::registry()
@@ -129,25 +237,52 @@ fn main() {
         }
     };
 
+    let settings = Arc::new(SettingsState::load(settings_path));
     let overlay_state = Arc::new(OverlayState::default());
     let session = Arc::new(SessionManager::default());
+    let panic_state = Arc::new(PanicState::new_visible());
+    let hk_state = Arc::new(HotkeyState::default());
+
+    *hk_state.bindings.lock().unwrap_or_else(|e| e.into_inner()) = settings.snapshot().hotkey_map();
 
     let ov_setup = Arc::clone(&overlay_state);
     let ses_setup = Arc::clone(&session);
     let ses_exit = Arc::clone(&session);
+    let set_setup = Arc::clone(&settings);
 
     tauri::Builder::default()
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if let Some((action, pressed_at)) =
+                        hotkeys::lookup_action(app, shortcut, &event)
+                    {
+                        dispatch_hotkey(app, action);
+                        let ms = pressed_at.elapsed().as_secs_f64() * 1000.0;
+                        tracing::info!(action = action.id(), ms, "hotkey handled");
+                    }
+                })
+                .build(),
+        )
         .manage(ring)
+        .manage(settings)
         .manage(overlay_state)
         .manage(session)
+        .manage(panic_state)
+        .manage(hk_state)
         .invoke_handler(tauri::generate_handler![
             set_interactive_rects,
             get_diag,
             get_status,
             get_logs,
+            get_failed_hotkeys,
             choose_scrcpy_folder,
             select_device,
             report_decoder_unsupported,
+            resize_card,
+            step_card_size,
+            toggle_freeze,
+            hide_overlay,
             start_stream,
             stop_stream,
             close_app
@@ -155,15 +290,27 @@ fn main() {
         .setup(move |app| {
             let handle = app.handle().clone();
             ses_setup.attach_app(handle.clone());
-            if let Some(folder) = load_saved_folder(&handle) {
-                let _ = ses_setup.set_scrcpy_folder(&folder);
+            let snap = set_setup.snapshot();
+            if let Some(folder) = snap.scrcpy_folder {
+                let _ = ses_setup.set_scrcpy_folder(std::path::Path::new(&folder));
             }
+            if let Some(serial) = snap.preferred_serial {
+                ses_setup.set_preferred_serial(Some(serial));
+            }
+
             let window = app
                 .get_webview_window(OVERLAY_LABEL)
                 .expect("overlay window missing");
             apply_flags(&window, &ov_setup);
-            place_top_right(&window);
-            spawn_hit_test(window, Arc::clone(&ov_setup), Arc::clone(&ses_setup));
+            restore_geometry(&window, &set_setup);
+            hotkeys::register_all(&handle);
+            spawn_hit_test(
+                handle,
+                window,
+                Arc::clone(&ov_setup),
+                Arc::clone(&ses_setup),
+                Arc::clone(&set_setup),
+            );
             Ok(())
         })
         .build(tauri::generate_context!())

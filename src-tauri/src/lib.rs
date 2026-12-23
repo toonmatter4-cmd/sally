@@ -1,7 +1,10 @@
 pub mod adb;
 pub mod hit_test;
+pub mod hotkeys;
 pub mod log;
 pub mod overlay;
+pub mod panic;
 pub mod session;
+pub mod settings_store;
 pub mod status;
 pub mod video;

@@ -1,0 +1,240 @@
+//! Non-secret settings persistence (`sally-settings.json`) with atomic write and safe fallback.
+//! Adapted from tally's `settings_store.rs`.
+
+use crate::hotkeys::{default_bindings, HotkeyAction};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+pub const MIN_WINDOW_W: u32 = 180;
+pub const MAX_WINDOW_W: u32 = 1600;
+pub const MIN_WINDOW_H: u32 = 260;
+pub const MAX_WINDOW_H: u32 = 2400;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WindowGeometry {
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+impl WindowGeometry {
+    pub fn clamp(&mut self) {
+        self.width = self.width.map(|w| w.clamp(MIN_WINDOW_W, MAX_WINDOW_W));
+        self.height = self.height.map(|h| h.clamp(MIN_WINDOW_H, MAX_WINDOW_H));
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub scrcpy_folder: Option<String>,
+    pub preferred_serial: Option<String>,
+    pub window: WindowGeometry,
+    pub hotkeys: BTreeMap<String, String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let hotkeys = default_bindings()
+            .into_iter()
+            .map(|(a, c)| (a.id().to_string(), c))
+            .collect();
+        Self {
+            scrcpy_folder: None,
+            preferred_serial: None,
+            window: WindowGeometry::default(),
+            hotkeys,
+        }
+    }
+}
+
+impl Settings {
+    pub fn sanitize(&mut self) {
+        self.window.clamp();
+        self.scrcpy_folder = self
+            .scrcpy_folder
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        self.preferred_serial = self
+            .preferred_serial
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        for action in HotkeyAction::ALL {
+            let key = action.id().to_string();
+            let needs_default = self
+                .hotkeys
+                .get(&key)
+                .map(|v| v.trim().is_empty())
+                .unwrap_or(true);
+            if needs_default {
+                self.hotkeys.insert(key, action.default_combo().to_string());
+            }
+        }
+    }
+
+    pub fn hotkey_map(&self) -> BTreeMap<HotkeyAction, String> {
+        let mut out = default_bindings();
+        for (k, v) in &self.hotkeys {
+            if let Some(action) = HotkeyAction::from_id(k) {
+                if !v.trim().is_empty() {
+                    out.insert(action, v.trim().to_string());
+                }
+            }
+        }
+        out
+    }
+}
+
+pub struct SettingsState {
+    pub path: PathBuf,
+    pub settings: Mutex<Settings>,
+}
+
+impl SettingsState {
+    pub fn load(path: PathBuf) -> Self {
+        let settings = load_from(&path);
+        Self {
+            path,
+            settings: Mutex::new(settings),
+        }
+    }
+
+    pub fn snapshot(&self) -> Settings {
+        self.settings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn update_and_save<F: FnOnce(&mut Settings)>(&self, f: F) -> Result<(), String> {
+        let saved = {
+            let mut s = self.settings.lock().unwrap_or_else(|e| e.into_inner());
+            f(&mut s);
+            s.sanitize();
+            s.clone()
+        };
+        save_to(&self.path, &saved)
+    }
+}
+
+/// Loads settings from `path`, falling back safely to defaults on missing or invalid JSON.
+pub fn load_from(path: &Path) -> Settings {
+    let raw = match fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(_) => return Settings::default(),
+    };
+    match serde_json::from_str::<Settings>(&raw) {
+        Ok(mut s) => {
+            s.sanitize();
+            s
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "sally-settings.json invalid; using defaults");
+            Settings::default()
+        }
+    }
+}
+
+/// Atomically writes `settings` to `path` via a sibling `.tmp` file and rename.
+pub fn save_to(path: &Path, settings: &Settings) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("create settings dir: {e}"))?;
+    }
+    let json =
+        serde_json::to_string_pretty(settings).map_err(|e| format!("serialize settings: {e}"))?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, json).map_err(|e| format!("write temp settings: {e}"))?;
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(path);
+        if let Err(e2) = fs::rename(&tmp, path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("replace settings file: {e} / {e2}"));
+        }
+    }
+    Ok(())
+}
+
+/// Computes a default phone-shaped card size (~85% of usable monitor height).
+pub fn default_card_size(work_w: u32, work_h: u32, phone_aspect: f64) -> (u32, u32) {
+    let aspect = if phone_aspect.is_finite() && phone_aspect > 0.2 && phone_aspect < 1.5 {
+        phone_aspect
+    } else {
+        1260.0 / 2800.0
+    };
+    let max_h = (f64::from(work_h) * 0.85).round() as u32;
+    let h = max_h.clamp(MIN_WINDOW_H, work_h.max(MIN_WINDOW_H));
+    let body_h = h.saturating_sub(56);
+    let w = (f64::from(body_h) * aspect + 16.0).round() as u32;
+    let w = w.clamp(MIN_WINDOW_W, work_w.max(MIN_WINDOW_W));
+    (w, h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_path(name: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir()
+            .join(format!("sally-settings-test-{nanos}"))
+            .join(name)
+    }
+
+    #[test]
+    fn round_trip_save_and_load() {
+        let path = temp_path("settings.json");
+        let s = Settings {
+            scrcpy_folder: Some(r"D:\dev\tools\scrcpy-v5.2".to_string()),
+            window: WindowGeometry {
+                x: Some(900),
+                y: Some(24),
+                width: Some(300),
+                height: Some(620),
+            },
+            ..Default::default()
+        };
+        save_to(&path, &s).unwrap();
+        let loaded = load_from(&path);
+        assert_eq!(loaded, s);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn corrupt_settings_fall_back_and_sanitize_clamps() {
+        let path = temp_path("bad.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "{ invalid").unwrap();
+        assert_eq!(load_from(&path), Settings::default());
+
+        let mut s = Settings::default();
+        s.window.width = Some(10);
+        s.window.height = Some(99999);
+        s.hotkeys.remove("panic");
+        s.sanitize();
+        assert_eq!(s.window.width, Some(MIN_WINDOW_W));
+        assert_eq!(s.window.height, Some(MAX_WINDOW_H));
+        assert_eq!(s.hotkeys["panic"], HotkeyAction::Panic.default_combo());
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn default_card_size_fits_1366x768() {
+        let (w, h) = default_card_size(1366, 728, 1260.0 / 2800.0);
+        assert!(h <= 630);
+        assert!(h >= 600);
+        assert!((MIN_WINDOW_W..=340).contains(&w));
+    }
+}

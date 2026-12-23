@@ -1,19 +1,26 @@
 //! Overlay window: capture protection (`WDA_EXCLUDEFROMCAPTURE`), non-focus mode,
-//! supervised click-through hit-test loop, and sleep/wake recovery (adapted from tally).
+//! supervised click-through hit-test loop, aspect-ratio resize, saved geometry,
+//! and sleep/wake recovery including hotkey re-registration.
 
 use crate::hit_test::{decide_interactive, Rect};
+use crate::hotkeys;
 use crate::session::{detect_sleep_wake, SessionManager};
+use crate::settings_store::{default_card_size, SettingsState, MAX_WINDOW_H, MIN_WINDOW_H};
 use serde::Serialize;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::{Emitter, PhysicalPosition, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalSize, PhysicalPosition, WebviewWindow};
 
 const TICK: Duration = Duration::from_millis(25);
 const DIAG_EVERY: Duration = Duration::from_millis(400);
+const SAVE_DEBOUNCE: Duration = Duration::from_millis(800);
 const MARGIN_PX: i32 = 24;
 const AFFINITY_EXCLUDE_FROM_CAPTURE: u32 = 17;
+const DEFAULT_PHONE_ASPECT: f64 = 1260.0 / 2800.0;
+const CHROME_H: u32 = 58;
+const CHROME_W: u32 = 16;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -45,7 +52,7 @@ pub struct OverlayState {
 }
 
 /// Applies non-focus, skip-taskbar, always-on-top, and capture exclusion flags.
-/// Reads back the real Windows display affinity and NEVER claims hidden if affinity != 17.
+/// Reads back real Windows display affinity and NEVER claims hidden if affinity != 17.
 pub fn apply_flags(window: &WebviewWindow, state: &OverlayState) {
     let mut errors = Vec::new();
     let mut note = |what: &str, r: tauri::Result<()>| {
@@ -89,31 +96,81 @@ pub fn refresh_diag(window: &WebviewWindow, state: &OverlayState) {
     }
 }
 
-pub fn place_top_right(window: &WebviewWindow) {
-    let Ok(Some(monitor)) = window.primary_monitor() else {
-        return;
-    };
-    let Ok(size) = window.outer_size() else {
-        return;
-    };
-    let area = monitor.size();
-    let origin = monitor.position();
-    let width = i32::try_from(area.width).unwrap_or(i32::MAX);
-    let own = i32::try_from(size.width).unwrap_or(0);
-    let x = origin.x + width - own - MARGIN_PX;
-    let y = origin.y + MARGIN_PX;
+/// Restores saved position & size if available, or picks ~85% usable height top-right.
+pub fn restore_geometry(window: &WebviewWindow, settings: &SettingsState) {
+    let snap = settings.snapshot();
+    let (work_w, work_h, origin_x, origin_y) = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| {
+            let wa = m.work_area();
+            (wa.size.width, wa.size.height, wa.position.x, wa.position.y)
+        })
+        .unwrap_or((1366, 728, 0, 0));
+
+    let (def_w, def_h) = default_card_size(work_w, work_h, DEFAULT_PHONE_ASPECT);
+    let w = snap.window.width.unwrap_or(def_w);
+    let h = snap.window.height.unwrap_or(def_h);
+    let _ = window.set_size(LogicalSize::new(f64::from(w), f64::from(h)));
+
+    let x = snap
+        .window
+        .x
+        .unwrap_or_else(|| origin_x + i32::try_from(work_w).unwrap_or(1366) - w as i32 - MARGIN_PX);
+    let y = snap.window.y.unwrap_or(origin_y + MARGIN_PX);
     let _ = window.set_position(PhysicalPosition::new(x, y));
 }
 
+/// Scales the card height up or down by `delta_px` while keeping phone aspect ratio.
+pub fn scale_card(window: &WebviewWindow, settings: &SettingsState, delta_px: i32) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let cur = window
+        .outer_size()
+        .map(|s| (f64::from(s.height) / scale).round() as i32)
+        .unwrap_or(620);
+    let next_h = (cur + delta_px).clamp(MIN_WINDOW_H as i32, MAX_WINDOW_H as i32) as u32;
+    set_card_height(window, settings, next_h, DEFAULT_PHONE_ASPECT);
+}
+
+/// Resizes the card to `height_px` preserving `aspect` and persists geometry.
+pub fn set_card_height(
+    window: &WebviewWindow,
+    settings: &SettingsState,
+    height_px: u32,
+    aspect: f64,
+) {
+    let safe_aspect = if aspect.is_finite() && aspect > 0.25 && aspect < 2.2 {
+        aspect
+    } else {
+        DEFAULT_PHONE_ASPECT
+    };
+    let h = height_px.clamp(MIN_WINDOW_H, MAX_WINDOW_H);
+    let body_h = h.saturating_sub(CHROME_H);
+    let w = ((f64::from(body_h) * safe_aspect).round() as u32)
+        .saturating_add(CHROME_W)
+        .max(180);
+    let _ = window.set_size(LogicalSize::new(f64::from(w), f64::from(h)));
+    win32::reapply_tool_window(window);
+    let _ = settings.update_and_save(|s| {
+        s.window.width = Some(w);
+        s.window.height = Some(h);
+    });
+}
+
 pub fn spawn_hit_test(
+    app: AppHandle,
     window: WebviewWindow,
     state: Arc<OverlayState>,
     session: Arc<SessionManager>,
+    settings: Arc<SettingsState>,
 ) {
     let _ = thread::Builder::new()
         .name("sally-hit-test".to_string())
         .spawn(move || loop {
-            let _ = catch_unwind(AssertUnwindSafe(|| hit_loop(&window, &state, &session)));
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                hit_loop(&app, &window, &state, &session, &settings)
+            }));
             let _ = window.set_ignore_cursor_events(false);
             win32::reapply_tool_window(&window);
             lock(&state.diag).hit_running = false;
@@ -123,9 +180,17 @@ pub fn spawn_hit_test(
         });
 }
 
-fn hit_loop(window: &WebviewWindow, state: &OverlayState, session: &SessionManager) {
+fn hit_loop(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    state: &OverlayState,
+    session: &SessionManager,
+    settings: &SettingsState,
+) {
     let mut interactive = true;
     let mut last_emit = Instant::now();
+    let mut last_pos: Option<(i32, i32)> = None;
+    let mut pos_dirty_since: Option<Instant> = None;
     let mono_start = Instant::now();
     let mut prev_wall = now_wall_ms();
     let mut prev_mono = 0u64;
@@ -139,15 +204,34 @@ fn hit_loop(window: &WebviewWindow, state: &OverlayState, session: &SessionManag
         if detect_sleep_wake(prev_wall, prev_mono, cur_wall, cur_mono) {
             tracing::info!(
                 action = "sleep_wake",
-                "system wake detected; resetting overlay and stream"
+                "system wake detected; resetting overlay, hotkeys, and stream"
             );
             let _ = window.set_ignore_cursor_events(false);
             interactive = true;
             apply_flags(window, state);
+            hotkeys::register_all(app);
             session.force_reconnect();
         }
         prev_wall = cur_wall;
         prev_mono = cur_mono;
+
+        // Track window position changes and save after debounce (never spam disk while dragging).
+        if let Ok(pos) = window.outer_position() {
+            let cur = (pos.x, pos.y);
+            if last_pos.is_some() && last_pos != Some(cur) {
+                pos_dirty_since = Some(Instant::now());
+            }
+            last_pos = Some(cur);
+            if let Some(since) = pos_dirty_since {
+                if since.elapsed() >= SAVE_DEBOUNCE && !win32::left_button_down() {
+                    pos_dirty_since = None;
+                    let _ = settings.update_and_save(|s| {
+                        s.window.x = Some(cur.0);
+                        s.window.y = Some(cur.1);
+                    });
+                }
+            }
+        }
 
         let res = (|| -> Result<bool, String> {
             let rects = lock(&state.rects).clone();
