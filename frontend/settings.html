@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>sally Settings</title>
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body>
+    <header>
+      <h1>sally Settings</h1>
+      <span class="note">Capture-protected window</span>
+    </header>
+
+    <section class="card">
+      <h2>scrcpy folder</h2>
+      <p class="hint">
+        Pick the extracted official <code>scrcpy v5.2</code> folder once. sally
+        remembers it on future launches.
+      </p>
+      <div class="row">
+        <button id="folder-btn" type="button">Choose scrcpy folder…</button>
+      </div>
+      <div id="folder-status" class="status">Not set</div>
+    </section>
+
+    <section class="card">
+      <h2>Card size</h2>
+      <p class="hint">
+        Resize while keeping the phone shape (or drag the ◢ corner grip, or use
+        <code>Ctrl+Alt+=</code> / <code>Ctrl+Alt+-</code>).
+      </p>
+      <div class="row">
+        <button id="smaller-btn" type="button">Smaller (−)</button>
+        <button id="bigger-btn" type="button">Bigger (+)</button>
+      </div>
+    </section>
+
+    <footer>
+      <button id="close-btn" type="button" class="secondary">Close</button>
+    </footer>
+
+    <script src="settings.js"></script>
+  </body>
+</html>

@@ -11,7 +11,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, LogicalSize, PhysicalPosition, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewWindow};
 
 const TICK: Duration = Duration::from_millis(25);
 const DIAG_EVERY: Duration = Duration::from_millis(400);
@@ -120,6 +120,37 @@ pub fn restore_geometry(window: &WebviewWindow, settings: &SettingsState) {
         .unwrap_or_else(|| origin_x + i32::try_from(work_w).unwrap_or(1366) - w as i32 - MARGIN_PX);
     let y = snap.window.y.unwrap_or(origin_y + MARGIN_PX);
     let _ = window.set_position(PhysicalPosition::new(x, y));
+}
+
+pub const SETTINGS_LABEL: &str = "settings";
+
+/// Applies capture protection (`WDA_EXCLUDEFROMCAPTURE`) and `WS_EX_TOOLWINDOW` to Settings
+/// while keeping it focusable (clears `WS_EX_NOACTIVATE` and `WS_EX_TRANSPARENT`).
+pub fn harden_settings_window(window: &WebviewWindow) {
+    let _ = window.set_content_protected(true);
+    let _ = window.set_focusable(true);
+    let _ = window.set_skip_taskbar(true);
+    let _ = window.set_ignore_cursor_events(false);
+    win32::harden_focusable_tool_window(window);
+}
+
+pub fn toggle_settings_window(app: &AppHandle) {
+    let Some(w) = app.get_webview_window(SETTINGS_LABEL) else {
+        return;
+    };
+    if w.is_visible().unwrap_or(false) {
+        let _ = w.hide();
+    } else {
+        harden_settings_window(&w);
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+pub fn hide_settings_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(SETTINGS_LABEL) {
+        let _ = w.hide();
+    }
 }
 
 /// Scales the card height up or down by `delta_px` while keeping phone aspect ratio.
@@ -332,6 +363,25 @@ mod win32 {
         });
     }
 
+    pub fn harden_focusable_tool_window(window: &WebviewWindow) {
+        let Ok(hwnd) = window.hwnd() else { return };
+        use windows::Win32::UI::WindowsAndMessaging::WS_EX_TRANSPARENT;
+        unsafe {
+            let current = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let wanted = (current | WS_EX_TOOLWINDOW.0 as isize)
+                & !(WS_EX_NOACTIVATE.0 as isize | WS_EX_TRANSPARENT.0 as isize);
+            if wanted != current {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
+            }
+            let mut affinity = 0u32;
+            if GetWindowDisplayAffinity(hwnd, &mut affinity).is_ok()
+                && affinity != WDA_EXCLUDEFROMCAPTURE.0
+            {
+                let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+            }
+        }
+    }
+
     pub fn read_style(window: &WebviewWindow) -> Result<StyleReport, String> {
         let hwnd = window.hwnd().map_err(|e| e.to_string())?;
         let mut affinity = 0u32;
@@ -360,6 +410,7 @@ mod win32 {
     }
     pub fn harden(_: &WebviewWindow, _: &mut Vec<String>) {}
     pub fn reapply_tool_window(_: &WebviewWindow) {}
+    pub fn harden_focusable_tool_window(_: &WebviewWindow) {}
     pub fn read_style(_: &WebviewWindow) -> Result<StyleReport, String> {
         Err("Windows only".to_string())
     }

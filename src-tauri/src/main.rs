@@ -5,8 +5,8 @@ use sally::hit_test::Rect;
 use sally::hotkeys::{self, HotkeyAction, HotkeyState};
 use sally::log::{init_file_appender, LogEntry, LogRing, RingLayer};
 use sally::overlay::{
-    apply_flags, restore_geometry, scale_card, set_card_height, spawn_hit_test, OverlayDiag,
-    OverlayState,
+    apply_flags, hide_settings_window, restore_geometry, scale_card, set_card_height,
+    spawn_hit_test, toggle_settings_window, OverlayDiag, OverlayState,
 };
 use sally::panic::PanicState;
 use sally::session::SessionManager;
@@ -113,6 +113,16 @@ fn hide_overlay(app: AppHandle, panic: State<'_, Arc<PanicState>>) {
 }
 
 #[tauri::command]
+fn toggle_settings(app: AppHandle) {
+    toggle_settings_window(&app);
+}
+
+#[tauri::command]
+fn hide_settings(app: AppHandle) {
+    hide_settings_window(&app);
+}
+
+#[tauri::command]
 fn start_stream(
     app: AppHandle,
     channel: Channel<InvokeResponseBody>,
@@ -133,6 +143,7 @@ fn close_app(app: AppHandle, session: State<'_, Arc<SessionManager>>) {
 }
 
 fn trigger_panic(app: &AppHandle) {
+    hide_settings_window(app);
     let panic = app.state::<Arc<PanicState>>();
     let epoch = panic.trigger();
     // 1. Hide immediately — never wait for network or phone.
@@ -194,11 +205,11 @@ fn dispatch_hotkey(app: &AppHandle, action: HotkeyAction) {
                 scale_card(&w, settings.inner(), -RESIZE_STEP_PX);
             }
         }
+        HotkeyAction::Settings => toggle_settings_window(app),
         HotkeyAction::QualityToggle
         | HotkeyAction::LookToggle
         | HotkeyAction::ScrollUp
-        | HotkeyAction::ScrollDown
-        | HotkeyAction::Settings => {
+        | HotkeyAction::ScrollDown => {
             let _ = app.emit("hotkey_stub", action.id());
         }
         HotkeyAction::Quit => {
@@ -283,6 +294,8 @@ fn main() {
             step_card_size,
             toggle_freeze,
             hide_overlay,
+            toggle_settings,
+            hide_settings,
             start_stream,
             stop_stream,
             close_app

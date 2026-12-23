@@ -7,13 +7,13 @@
   var Channel = tauri.core.Channel;
   var P = window.SallyProtocol;
 
+  var pill = document.getElementById("pill");
+  var stageEl = document.getElementById("stage");
   var dot = document.getElementById("dot");
   var statusText = document.getElementById("status-text");
   var freezeBtn = document.getElementById("freeze-btn");
-  var smallerBtn = document.getElementById("smaller-btn");
-  var biggerBtn = document.getElementById("bigger-btn");
-  var folderBtn = document.getElementById("folder-btn");
   var toggleBtn = document.getElementById("toggle-btn");
+  var settingsBtn = document.getElementById("settings-btn");
   var hideBtn = document.getElementById("hide-btn");
   var closeBtn = document.getElementById("close-btn");
   var resizeGrip = document.getElementById("resize-grip");
@@ -380,22 +380,8 @@
     invoke("toggle_freeze").catch(function () {});
   });
 
-  smallerBtn.addEventListener("click", function () {
-    invoke("step_card_size", { deltaPx: -48 }).catch(function () {});
-  });
-
-  biggerBtn.addEventListener("click", function () {
-    invoke("step_card_size", { deltaPx: 48 }).catch(function () {});
-  });
-
-  folderBtn.addEventListener("click", async function () {
-    try {
-      var info = await invoke("choose_scrcpy_folder");
-      if (info) updateHud();
-    } catch (e) {
-      dot.className = "dot red";
-      statusText.textContent = String(e);
-    }
+  settingsBtn.addEventListener("click", function () {
+    invoke("toggle_settings").catch(function () {});
   });
 
   hideBtn.addEventListener("click", function () {
@@ -446,7 +432,18 @@
     resizing = false;
   });
 
+  function syncLayout() {
+    var pillRect = pill.getBoundingClientRect();
+    var top = Math.max(48, Math.round(pillRect.bottom + 6));
+    if (!deviceBar.hidden) {
+      deviceBar.style.top = top + "px";
+      top += Math.round(deviceBar.getBoundingClientRect().height + 6);
+    }
+    stageEl.style.top = top + "px";
+  }
+
   function reportRects() {
+    syncLayout();
     var dpr = window.devicePixelRatio || 1;
     var els = document.querySelectorAll(".interactive");
     var rects = [];

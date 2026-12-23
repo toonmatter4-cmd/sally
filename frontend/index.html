@@ -9,13 +9,13 @@
     <div id="pill" class="interactive" data-tauri-drag-region>
       <span id="dot" class="dot red"></span>
       <span class="title" data-tauri-drag-region id="status-text">adb folder not set</span>
-      <button id="freeze-btn" type="button" title="Freeze / unfreeze (Ctrl+Alt+F)">⏸</button>
-      <button id="smaller-btn" type="button" title="Smaller (Ctrl+Alt+-)">−</button>
-      <button id="bigger-btn" type="button" title="Bigger (Ctrl+Alt+=)">+</button>
-      <button id="folder-btn" type="button" title="Choose scrcpy v5.2 folder">Folder</button>
-      <button id="toggle-btn" type="button" title="Start / stop stream">Start</button>
-      <button id="hide-btn" type="button" title="Hide (Ctrl+Alt+V)">_</button>
-      <button id="close-btn" type="button" title="Close">✕</button>
+      <div class="pill-actions">
+        <button id="freeze-btn" type="button" title="Freeze / unfreeze (Ctrl+Alt+F)">⏸</button>
+        <button id="toggle-btn" type="button" title="Start / stop stream">Start</button>
+        <button id="settings-btn" type="button" title="Settings (Ctrl+Alt+.)">⚙</button>
+        <button id="hide-btn" type="button" title="Hide (Ctrl+Alt+V)">_</button>
+        <button id="close-btn" type="button" title="Close">✕</button>
+      </div>
     </div>
 
     <div id="device-bar" class="interactive" hidden>

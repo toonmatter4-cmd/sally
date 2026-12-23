@@ -25,6 +25,22 @@
         "focusable": false,
         "contentProtected": true,
         "visible": true
+      },
+      {
+        "label": "settings",
+        "title": "sally Settings",
+        "url": "settings.html",
+        "width": 420,
+        "height": 340,
+        "resizable": true,
+        "decorations": true,
+        "transparent": false,
+        "alwaysOnTop": false,
+        "skipTaskbar": true,
+        "focus": false,
+        "focusable": true,
+        "contentProtected": true,
+        "visible": false
       }
     ],
     "security": {
