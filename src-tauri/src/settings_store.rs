@@ -139,6 +139,7 @@ pub struct UiSettings {
     pub show_hide_btn: bool,
     pub show_side_bar: bool,
     pub show_bottom_bar: bool,
+    pub show_hud: bool,
 }
 
 impl Default for UiSettings {
@@ -149,6 +150,7 @@ impl Default for UiSettings {
             show_hide_btn: true,
             show_side_bar: true,
             show_bottom_bar: true,
+            show_hud: true,
         }
     }
 }

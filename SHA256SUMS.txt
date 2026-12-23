@@ -1,1 +1,1 @@
-2d6c1a722e88b22a65e7501c159fe2762f5f9ba686ebc7d58f81b41f92a7d3cb  sally_0.1.0_x64-setup.exe
+7b638c70571bc6df8327bbfe579f498d879614c21853a8ab12aeadcae1dabf2e  sally_0.1.0_x64-setup.exe

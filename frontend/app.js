@@ -475,6 +475,7 @@
     hideBtn.hidden = ui.showHideBtn === false;
     scrollStrip.hidden = ui.showSideBar === false;
     hscrollStrip.hidden = ui.showBottomBar === false;
+    hud.hidden = ui.showHud === false;
     hud.style.bottom = hscrollStrip.hidden ? "8px" : "34px";
     reportRects();
   }

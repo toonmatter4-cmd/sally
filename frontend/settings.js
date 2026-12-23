@@ -48,6 +48,7 @@
   var uiHide = document.getElementById("ui-hide");
   var uiSide = document.getElementById("ui-side");
   var uiBottom = document.getElementById("ui-bottom");
+  var uiHud = document.getElementById("ui-hud");
   var runChecksBtn = document.getElementById("run-checks-btn");
   var checksOut = document.getElementById("checks-out");
   var loadLogsBtn = document.getElementById("load-logs-btn");
@@ -91,11 +92,12 @@
         showHideBtn: uiHide.checked,
         showSideBar: uiSide.checked,
         showBottomBar: uiBottom.checked,
+        showHud: uiHud.checked,
       },
     }).catch(function () {});
   }
 
-  [uiFreeze, uiStart, uiHide, uiSide, uiBottom].forEach(function (el) {
+  [uiFreeze, uiStart, uiHide, uiSide, uiBottom, uiHud].forEach(function (el) {
     el.addEventListener("change", saveUi);
   });
 
@@ -290,6 +292,7 @@
         uiHide.checked = s.ui.showHideBtn !== false;
         uiSide.checked = s.ui.showSideBar !== false;
         uiBottom.checked = s.ui.showBottomBar !== false;
+        uiHud.checked = s.ui.showHud !== false;
       }
     })
     .catch(function () {});
