@@ -48,7 +48,40 @@
   var uiHide = document.getElementById("ui-hide");
   var uiSide = document.getElementById("ui-side");
   var uiBottom = document.getElementById("ui-bottom");
+  var runChecksBtn = document.getElementById("run-checks-btn");
+  var checksOut = document.getElementById("checks-out");
+  var loadLogsBtn = document.getElementById("load-logs-btn");
+  var logsOut = document.getElementById("logs-out");
   var closeBtn = document.getElementById("close-btn");
+
+  runChecksBtn.addEventListener("click", async function () {
+    try {
+      var items = await invoke("run_checks");
+      checksOut.className = "status";
+      checksOut.textContent = items
+        .map(function (c) {
+          return (c.ok ? "[PASS] " : "[FAIL] ") + c.label + " — " + c.detail;
+        })
+        .join("\n");
+    } catch (e) {
+      checksOut.className = "status error";
+      checksOut.textContent = String(e);
+    }
+  });
+
+  loadLogsBtn.addEventListener("click", async function () {
+    try {
+      var entries = await invoke("get_logs");
+      logsOut.textContent = entries
+        .slice(-40)
+        .map(function (e) {
+          return e.ts + " " + e.level + " " + e.message + (e.fields ? " [" + e.fields + "]" : "");
+        })
+        .join("\n");
+    } catch (e) {
+      logsOut.textContent = String(e);
+    }
+  });
 
   function saveUi() {
     invoke("update_ui_settings", {

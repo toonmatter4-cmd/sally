@@ -50,6 +50,51 @@ fn get_failed_hotkeys(hk: State<'_, Arc<HotkeyState>>) -> Vec<String> {
 }
 
 #[tauri::command]
+fn run_checks(
+    overlay: State<'_, Arc<OverlayState>>,
+    session: State<'_, Arc<SessionManager>>,
+    hk: State<'_, Arc<HotkeyState>>,
+) -> Vec<serde_json::Value> {
+    let ov = overlay
+        .diag
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let st = session.current_status();
+    let failed_hk = hk.failed.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let folder_ok = session.folder_info().is_some();
+    let live = matches!(st.state, sally::status::ConnectionState::Live);
+
+    vec![
+        serde_json::json!({
+            "label": "scrcpy v5.2 folder & pinned server",
+            "ok": folder_ok,
+            "detail": if folder_ok { st.adb_version.clone() } else { "adb folder not set".to_string() }
+        }),
+        serde_json::json!({
+            "label": "Phone stream",
+            "ok": live,
+            "detail": if live { st.device_name } else { st.message }
+        }),
+        serde_json::json!({
+            "label": "Global hotkeys",
+            "ok": failed_hk.is_empty(),
+            "detail": if failed_hk.is_empty() { "All registered".to_string() } else { failed_hk.join(", ") }
+        }),
+        serde_json::json!({
+            "label": "Capture protection (affinity 17)",
+            "ok": ov.protected && ov.affinity == 17,
+            "detail": format!("affinity={}", ov.affinity)
+        }),
+        serde_json::json!({
+            "label": "Click-through hit-test loop",
+            "ok": ov.hit_running,
+            "detail": if ov.hit_running { "Running" } else { "Stopped" }
+        }),
+    ]
+}
+
+#[tauri::command]
 fn choose_scrcpy_folder(
     settings: State<'_, Arc<SettingsState>>,
     session: State<'_, Arc<SessionManager>>,
@@ -520,6 +565,7 @@ fn main() {
             get_status,
             get_logs,
             get_failed_hotkeys,
+            run_checks,
             choose_scrcpy_folder,
             select_device,
             report_decoder_unsupported,

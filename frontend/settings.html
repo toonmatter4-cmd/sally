@@ -186,6 +186,43 @@
       <label class="check"><input id="ui-bottom" type="checkbox" checked /> Bottom scroll bar (◀ / ▶)</label>
     </section>
 
+    <section class="card">
+      <h2>Check</h2>
+      <div class="row" style="margin-bottom: 8px">
+        <button id="run-checks-btn" type="button">Run checks</button>
+      </div>
+      <div id="checks-out" class="status">Click "Run checks" to verify sally.</div>
+    </section>
+
+    <section class="card">
+      <h2>First-run guide</h2>
+      <ol class="hint" style="padding-left: 18px; margin-bottom: 0">
+        <li>Download the official <code>scrcpy v5.2</code> zip and pick its folder above.</li>
+        <li>Phone: tap <em>Build number</em> 7 times, turn on USB debugging, connect, tap <strong>Allow</strong>.</li>
+        <li>Phone: enable Dark theme &amp; Do Not Disturb, long screen timeout, keep charging, use a normal browser tab.</li>
+        <li>Windows display: use <strong>Extend</strong>, never Duplicate (hiding does not work on mirrored displays).</li>
+        <li>Zoom: Share Screen → Advanced → <em>Advanced capture with window filtering</em>.</li>
+        <li>Test a real share and verify from a second device that sally is invisible.</li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h2>Logs</h2>
+      <div class="row" style="margin-bottom: 8px">
+        <button id="load-logs-btn" type="button" class="secondary">Refresh logs</button>
+      </div>
+      <pre id="logs-out" class="status" style="max-height: 120px; overflow: auto; white-space: pre-wrap"></pre>
+    </section>
+
+    <section class="card">
+      <h2>About &amp; limits</h2>
+      <p class="hint" style="margin-bottom: 0">
+        sally <strong>0.1.0</strong> (MIT). Designed for pinned <code>scrcpy-server</code> v5.2 (Apache 2.0).
+        Video stays in memory and is never saved. Pairing codes and screen content are never logged.
+        Capture exclusion works only for supported capture methods — never rely on it for passwords or confidential material.
+      </p>
+    </section>
+
     <footer>
       <button id="close-btn" type="button" class="secondary">Close</button>
     </footer>
