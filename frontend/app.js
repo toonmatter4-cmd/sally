@@ -1,0 +1,416 @@
+(function () {
+  "use strict";
+
+  var tauri = window.__TAURI__;
+  var invoke = tauri.core.invoke;
+  var listen = tauri.event.listen;
+  var Channel = tauri.core.Channel;
+  var P = window.SallyProtocol;
+
+  var dot = document.getElementById("dot");
+  var statusText = document.getElementById("status-text");
+  var folderBtn = document.getElementById("folder-btn");
+  var toggleBtn = document.getElementById("toggle-btn");
+  var closeBtn = document.getElementById("close-btn");
+  var deviceBar = document.getElementById("device-bar");
+  var deviceSelect = document.getElementById("device-select");
+  var canvas = document.getElementById("video-canvas");
+  var protectWarn = document.getElementById("protect-warn");
+  var hud = document.getElementById("hud");
+
+  // WebGL2 renderer
+  var gl = canvas.getContext("webgl2", {
+    alpha: true,
+    antialias: false,
+    desynchronized: true,
+    powerPreference: "high-performance",
+  });
+  var glTex = null;
+
+  function initGL() {
+    if (!gl) return false;
+    var vsSrc =
+      "attribute vec2 a_pos; varying vec2 v_uv;" +
+      "void main(){ v_uv = vec2(a_pos.x*0.5+0.5, 0.5-a_pos.y*0.5); gl_Position = vec4(a_pos,0.0,1.0); }";
+    var fsSrc =
+      "precision mediump float; varying vec2 v_uv; uniform sampler2D u_tex;" +
+      "void main(){ gl_FragColor = texture2D(u_tex, v_uv); }";
+    function compile(type, src) {
+      var s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    }
+    var prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    var buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+      gl.STATIC_DRAW
+    );
+    var loc = gl.getAttribLocation(prog, "a_pos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+    glTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, glTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return true;
+  }
+  initGL();
+
+  // State
+  var running = false;
+  var restartingForBacklog = false;
+  var decoder = null;
+  var chosenCodec = "avc1.42E01F";
+  var spsPps = null;
+  var needsKeyFrame = true;
+  var pendingFrame = null;
+  var rafScheduled = false;
+  var decodeSubmitMs = new Map();
+  var sessionW = 0;
+  var sessionH = 0;
+  var lastDiag = { affinity: 0, protected: false };
+  var lastStatus = { state: "disconnected", message: "adb folder not set", adbPath: "", adbVersion: "" };
+
+  // Metrics: `replacedDecoded` counts ONLY decoded VideoFrames replaced before drawing.
+  // Encoded packets are NEVER dropped individually.
+  var arrAvg = 0;
+  var decAvg = 0;
+  var drawAvg = 0;
+  var replacedDecoded = 0;
+  var backlogResets = 0;
+  var fps = 0;
+  var fpsFrames = 0;
+  var fpsStart = performance.now();
+
+  function ema(prev, val) {
+    return prev === 0 ? val : prev * 0.85 + val * 0.15;
+  }
+
+  function updateHud() {
+    var q = decoder ? decoder.decodeQueueSize : 0;
+    var protectLabel = lastDiag.protected
+      ? "HIDDEN(17)"
+      : "NOT HIDDEN(" + lastDiag.affinity + ")";
+    var adbLine = lastStatus.adbPath
+      ? lastStatus.adbVersion + " @ " + lastStatus.adbPath
+      : "adb folder not set";
+    hud.textContent = [
+      "protect: " + protectLabel + "  codec: " + chosenCodec,
+      "size: " + sessionW + "x" + sessionH + "  fps: " + fps + "  q: " + q + "  replaced: " + replacedDecoded + "  resets: " + backlogResets,
+      "ipc: " + arrAvg.toFixed(1) + "ms  dec: " + decAvg.toFixed(1) + "ms  draw: " + drawAvg.toFixed(1) + "ms",
+      adbLine,
+    ].join("\n");
+  }
+
+  function scheduleDraw(frame) {
+    if (pendingFrame) {
+      pendingFrame.close();
+      replacedDecoded += 1;
+    }
+    pendingFrame = frame;
+    if (!rafScheduled) {
+      rafScheduled = true;
+      requestAnimationFrame(drawNewest);
+    }
+  }
+
+  function drawNewest() {
+    rafScheduled = false;
+    var frame = pendingFrame;
+    pendingFrame = null;
+    if (!frame) return;
+
+    var t0 = performance.now();
+    if (gl) {
+      var stage = document.getElementById("stage");
+      var cw = stage.clientWidth;
+      var ch = stage.clientHeight;
+      var fw = frame.displayWidth;
+      var fh = frame.displayHeight;
+      if (cw > 0 && ch > 0 && fw > 0 && fh > 0) {
+        var scale = Math.min(cw / fw, ch / fh);
+        var dw = Math.max(1, Math.round(fw * scale));
+        var dh = Math.max(1, Math.round(fh * scale));
+        if (canvas.width !== dw || canvas.height !== dh) {
+          canvas.width = dw;
+          canvas.height = dh;
+        }
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.bindTexture(gl.TEXTURE_2D, glTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+    }
+    frame.close();
+    drawAvg = ema(drawAvg, performance.now() - t0);
+    fpsFrames += 1;
+    var now = performance.now();
+    if (now - fpsStart >= 1000) {
+      fps = Math.round((fpsFrames * 1000) / (now - fpsStart));
+      fpsFrames = 0;
+      fpsStart = now;
+    }
+  }
+
+  async function pickCodec() {
+    if (typeof VideoDecoder === "undefined") return null;
+    var candidates = [
+      "avc1.42E01F",
+      "avc1.420028",
+      "avc1.4D4028",
+      "avc1.640028",
+      "avc1.640033",
+    ];
+    for (var i = 0; i < candidates.length; i++) {
+      try {
+        var res = await VideoDecoder.isConfigSupported({
+          codec: candidates[i],
+          optimizeForLatency: true,
+        });
+        if (res.supported) return candidates[i];
+      } catch (e) {}
+    }
+    return null;
+  }
+
+  function closeDecoder() {
+    if (pendingFrame) {
+      pendingFrame.close();
+      pendingFrame = null;
+    }
+    decodeSubmitMs.clear();
+    if (decoder) {
+      try {
+        if (decoder.state !== "closed") decoder.close();
+      } catch (e) {}
+      decoder = null;
+    }
+    needsKeyFrame = true;
+  }
+
+  function ensureDecoder() {
+    if (decoder && decoder.state === "configured") return;
+    closeDecoder();
+    decoder = new VideoDecoder({
+      output: function (frame) {
+        var submit = decodeSubmitMs.get(frame.timestamp);
+        if (submit !== undefined) {
+          decodeSubmitMs.delete(frame.timestamp);
+          decAvg = ema(decAvg, performance.now() - submit);
+        }
+        scheduleDraw(frame);
+      },
+      error: function () {
+        needsKeyFrame = true;
+      },
+    });
+    decoder.configure({
+      codec: chosenCodec,
+      optimizeForLatency: true,
+    });
+  }
+
+  function handlePacket(raw) {
+    if (!running || !raw) return;
+    var buf = raw instanceof ArrayBuffer ? raw : raw.buffer ? raw.buffer : null;
+    var msg = P.parseEnvelope(buf);
+    if (!msg) return;
+
+    if (msg.type === "session") {
+      sessionW = msg.width;
+      sessionH = msg.height;
+      needsKeyFrame = true;
+      return;
+    }
+
+    var arrivalMs = Math.max(0, Date.now() - msg.rustRecvMs);
+    arrAvg = ema(arrAvg, arrivalMs);
+
+    if (msg.isConfig) {
+      spsPps = new Uint8Array(msg.payload);
+      needsKeyFrame = true;
+      return;
+    }
+
+    if (needsKeyFrame) {
+      if (!msg.isKey) return;
+      ensureDecoder();
+      needsKeyFrame = false;
+    }
+
+    if (!decoder || decoder.state !== "configured") return;
+
+    // Never drop encoded packets at random. If a real backlog builds up,
+    // cleanly reset and restart the stream for a fresh key frame.
+    if (decoder.decodeQueueSize > 8 && !restartingForBacklog) {
+      restartingForBacklog = true;
+      backlogResets += 1;
+      closeDecoder();
+      start().finally(function () {
+        restartingForBacklog = false;
+      });
+      return;
+    }
+
+    var data = msg.isKey && spsPps ? P.concatBytes(spsPps, msg.payload) : msg.payload;
+    decodeSubmitMs.set(msg.ptsUs, performance.now());
+    try {
+      decoder.decode(
+        new EncodedVideoChunk({
+          type: msg.isKey ? "key" : "delta",
+          timestamp: msg.ptsUs,
+          data: data,
+        })
+      );
+    } catch (e) {
+      needsKeyFrame = true;
+    }
+  }
+
+  async function start() {
+    var codec = await pickCodec();
+    if (!codec) {
+      await invoke("report_decoder_unsupported").catch(function () {});
+      return;
+    }
+    chosenCodec = codec;
+    running = true;
+    spsPps = null;
+    needsKeyFrame = true;
+    toggleBtn.textContent = "Stop";
+
+    var ch = new Channel();
+    ch.onmessage = handlePacket;
+    try {
+      await invoke("start_stream", { channel: ch });
+    } catch (e) {
+      running = false;
+      toggleBtn.textContent = "Start";
+      dot.className = "dot red";
+      statusText.textContent = String(e);
+    }
+  }
+
+  async function stop() {
+    running = false;
+    toggleBtn.textContent = "Start";
+    closeDecoder();
+    canvas.classList.remove("dimmed");
+    await invoke("stop_stream").catch(function () {});
+  }
+
+  function applyStatus(s) {
+    if (!s) return;
+    lastStatus = s;
+    dot.className = "dot " + P.dotClassForState(s.state);
+
+    if (s.state === "live") {
+      statusText.textContent = s.deviceName || "Live";
+      canvas.classList.remove("dimmed");
+    } else if (s.state === "reconnecting") {
+      statusText.textContent = s.message || "Reconnecting…";
+      canvas.classList.add("dimmed");
+    } else if (s.state === "connecting") {
+      statusText.textContent = s.message || "Connecting…";
+    } else {
+      statusText.textContent = s.message || "Disconnected";
+      canvas.classList.add("dimmed");
+    }
+
+    if (Array.isArray(s.devices) && s.devices.length > 1) {
+      deviceBar.hidden = false;
+      deviceSelect.innerHTML = "";
+      s.devices.forEach(function (d) {
+        var opt = document.createElement("option");
+        opt.value = d.serial;
+        opt.textContent = d.label;
+        deviceSelect.appendChild(opt);
+      });
+    } else {
+      deviceBar.hidden = true;
+    }
+    reportRects();
+  }
+
+  folderBtn.addEventListener("click", async function () {
+    try {
+      var info = await invoke("choose_scrcpy_folder");
+      if (info) {
+        updateHud();
+      }
+    } catch (e) {
+      dot.className = "dot red";
+      statusText.textContent = String(e);
+    }
+  });
+
+  deviceSelect.addEventListener("change", function () {
+    if (deviceSelect.value) {
+      invoke("select_device", { serial: deviceSelect.value }).catch(function () {});
+    }
+  });
+
+  toggleBtn.addEventListener("click", function () {
+    if (running) stop();
+    else start();
+  });
+
+  closeBtn.addEventListener("click", function () {
+    running = false;
+    closeDecoder();
+    invoke("close_app").catch(function () {});
+  });
+
+  function reportRects() {
+    var dpr = window.devicePixelRatio || 1;
+    var els = document.querySelectorAll(".interactive");
+    var rects = [];
+    for (var i = 0; i < els.length; i++) {
+      if (els[i].hidden) continue;
+      var r = els[i].getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        rects.push({
+          x: r.left * dpr,
+          y: r.top * dpr,
+          w: r.width * dpr,
+          h: r.height * dpr,
+        });
+      }
+    }
+    invoke("set_interactive_rects", { rects: rects }).catch(function () {});
+  }
+
+  listen("status", function (ev) {
+    applyStatus(ev.payload);
+  });
+
+  listen("diag", function (ev) {
+    if (!ev.payload) return;
+    lastDiag = ev.payload;
+    protectWarn.hidden = Boolean(lastDiag.protected && lastDiag.affinity === 17);
+  });
+
+  window.addEventListener("resize", reportRects);
+  reportRects();
+  setInterval(reportRects, 1000);
+  setInterval(updateHud, 250);
+  invoke("get_status").then(applyStatus).catch(function () {});
+  invoke("get_diag").then(function (d) {
+    if (d) {
+      lastDiag = d;
+      protectWarn.hidden = Boolean(lastDiag.protected && lastDiag.affinity === 17);
+    }
+  }).catch(function () {});
+})();

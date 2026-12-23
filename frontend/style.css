@@ -1,0 +1,143 @@
+* {
+  box-sizing: border-box;
+  user-select: none;
+  cursor: default;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: #f4f6f8;
+}
+
+#pill {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  background: rgba(18, 22, 28, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.dot.green {
+  background: #2ecc71;
+}
+.dot.amber {
+  background: #f1c40f;
+}
+.dot.red {
+  background: #e74c3c;
+}
+
+.title {
+  font-size: 11.5px;
+  font-weight: 600;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#pill button {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 11px;
+}
+#pill button:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+#device-bar {
+  position: fixed;
+  top: 48px;
+  left: 8px;
+  right: 8px;
+  z-index: 5;
+}
+
+#device-select {
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(18, 22, 28, 0.95);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font-size: 11px;
+}
+
+#stage {
+  position: fixed;
+  top: 50px;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(10, 14, 20, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#video-canvas {
+  max-width: 100%;
+  max-height: 100%;
+  display: block;
+  transition: opacity 0.2s ease;
+}
+
+#video-canvas.dimmed {
+  opacity: 0.4;
+}
+
+#protect-warn {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(231, 76, 60, 0.9);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+
+#hud {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.62);
+  font-family: Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  pointer-events: none;
+}

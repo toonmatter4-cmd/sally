@@ -1,0 +1,13 @@
+# Private context & recommendations (never commit)
+sally-tally-context.md
+tally-sally-recommendations.md
+
+# Build outputs and dependencies
+**/target/
+**/node_modules/
+dist/
+dist-release/
+
+# Logs and local state
+*.log
+settings.json

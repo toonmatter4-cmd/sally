@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>sally</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="pill" class="interactive" data-tauri-drag-region>
+      <span id="dot" class="dot red"></span>
+      <span class="title" data-tauri-drag-region id="status-text">adb folder not set</span>
+      <button id="folder-btn" type="button" title="Choose scrcpy v5.2 folder">Folder</button>
+      <button id="toggle-btn" type="button">Start</button>
+      <button id="close-btn" type="button" title="Close">✕</button>
+    </div>
+
+    <div id="device-bar" class="interactive" hidden>
+      <select id="device-select" title="Choose phone"></select>
+    </div>
+
+    <div id="stage">
+      <canvas id="video-canvas"></canvas>
+      <div id="protect-warn" hidden>NOT HIDDEN from screen share</div>
+      <div id="hud">Waiting…</div>
+    </div>
+
+    <script src="shared/protocol.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
