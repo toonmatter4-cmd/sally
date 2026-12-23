@@ -25,7 +25,14 @@
     <div id="stage">
       <canvas id="video-canvas"></canvas>
       <div id="protect-warn" hidden>NOT HIDDEN from screen share</div>
+      <div id="scroll-warn" hidden>Scroll blocked by the phone</div>
       <div id="hud">Waiting…</div>
+    </div>
+
+    <div id="scroll-strip" class="interactive right" title="Scroll phone (drag, wheel, or ▲/▼)">
+      <button id="scroll-up" type="button" title="Scroll up (Ctrl+Alt+I)">▲</button>
+      <div id="scroll-track"></div>
+      <button id="scroll-down" type="button" title="Scroll down (Ctrl+Alt+K)">▼</button>
     </div>
 
     <div id="resize-grip" class="interactive" title="Drag to resize">◢</div>

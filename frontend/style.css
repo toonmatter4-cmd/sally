@@ -142,6 +142,69 @@ body {
   pointer-events: none;
 }
 
+#scroll-warn {
+  position: absolute;
+  top: 34px;
+  left: 8px;
+  right: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(241, 196, 15, 0.9);
+  color: #111;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+
+#scroll-strip {
+  position: fixed;
+  top: 54px;
+  bottom: 36px;
+  width: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 2px;
+  border-radius: 999px;
+  background: rgba(18, 22, 28, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  z-index: 5;
+}
+#scroll-strip.right {
+  right: 10px;
+}
+#scroll-strip.left {
+  left: 10px;
+}
+#scroll-strip.disabled {
+  opacity: 0.35;
+}
+#scroll-strip button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 9px;
+  line-height: 1;
+}
+#scroll-strip button:hover {
+  background: rgba(255, 255, 255, 0.32);
+}
+#scroll-track {
+  flex: 1;
+  width: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+}
+#scroll-track:hover {
+  background: rgba(255, 255, 255, 0.42);
+}
+
 #hud {
   position: absolute;
   left: 6px;

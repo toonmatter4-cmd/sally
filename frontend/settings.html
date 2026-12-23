@@ -35,6 +35,33 @@
       </div>
     </section>
 
+    <section class="card">
+      <h2>Scrolling</h2>
+      <div class="field">
+        <label for="scroll-speed">Speed: <span id="scroll-speed-val">40%</span></label>
+        <input id="scroll-speed" type="range" min="10" max="100" value="40" />
+      </div>
+      <div class="field">
+        <label for="scroll-step">Button step</label>
+        <select id="scroll-step">
+          <option value="small">Small</option>
+          <option value="medium">Medium</option>
+          <option value="half">About half a page</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="scroll-side">Strip side</label>
+        <select id="scroll-side">
+          <option value="right">Right</option>
+          <option value="left">Left</option>
+        </select>
+      </div>
+      <label class="check">
+        <input id="scroll-reverse" type="checkbox" />
+        Reverse scroll direction
+      </label>
+    </section>
+
     <footer>
       <button id="close-btn" type="button" class="secondary">Close</button>
     </footer>

@@ -1,4 +1,5 @@
 pub mod adb;
+pub mod control;
 pub mod hit_test;
 pub mod hotkeys;
 pub mod log;

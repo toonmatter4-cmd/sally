@@ -89,6 +89,36 @@ button.secondary:hover {
   color: #ff7b72;
 }
 
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.field select,
+.field input[type="range"] {
+  width: 170px;
+}
+
+.field select {
+  background: #14181f;
+  color: #f4f6f8;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  margin-top: 4px;
+}
+
 footer {
   display: flex;
   justify-content: flex-end;

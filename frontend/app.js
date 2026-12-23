@@ -21,7 +21,13 @@
   var deviceSelect = document.getElementById("device-select");
   var canvas = document.getElementById("video-canvas");
   var protectWarn = document.getElementById("protect-warn");
+  var scrollWarn = document.getElementById("scroll-warn");
+  var scrollStrip = document.getElementById("scroll-strip");
+  var scrollUpBtn = document.getElementById("scroll-up");
+  var scrollDownBtn = document.getElementById("scroll-down");
+  var scrollTrack = document.getElementById("scroll-track");
   var hud = document.getElementById("hud");
+  var scrollWarnTimer = null;
 
   // WebGL2 renderer
   var gl = canvas.getContext("webgl2", {
@@ -329,6 +335,7 @@
 
   function applyFreezeUi() {
     freezeBtn.classList.toggle("active", frozen);
+    scrollStrip.classList.toggle("disabled", frozen);
     if (frozen) {
       dot.className = "dot amber";
       statusText.textContent = "FROZEN";
@@ -336,6 +343,70 @@
       applyStatus(lastStatus);
     }
   }
+
+  function showScrollWarn(msg) {
+    scrollWarn.textContent = msg || "Scroll blocked by the phone";
+    scrollWarn.hidden = false;
+    if (scrollWarnTimer) clearTimeout(scrollWarnTimer);
+    scrollWarnTimer = setTimeout(function () {
+      scrollWarn.hidden = true;
+    }, 2500);
+  }
+
+  function applyScrollSide(side) {
+    scrollStrip.classList.toggle("left", side === "left");
+    scrollStrip.classList.toggle("right", side !== "left");
+  }
+
+  // Side scroll strip: buttons, wheel, and drag.
+  scrollUpBtn.addEventListener("click", function () {
+    if (frozen) return;
+    invoke("scroll_button", { direction: 1.0 }).catch(showScrollWarn);
+  });
+
+  scrollDownBtn.addEventListener("click", function () {
+    if (frozen) return;
+    invoke("scroll_button", { direction: -1.0 }).catch(showScrollWarn);
+  });
+
+  scrollStrip.addEventListener(
+    "wheel",
+    function (ev) {
+      ev.preventDefault();
+      if (frozen) return;
+      var delta = ev.deltaY < 0 ? 1.0 : -1.0;
+      invoke("scroll_analog", { delta: delta }).catch(showScrollWarn);
+    },
+    { passive: false }
+  );
+
+  var trackDragging = false;
+  var trackLastY = 0;
+  var trackLastSend = 0;
+
+  scrollTrack.addEventListener("mousedown", function (ev) {
+    ev.preventDefault();
+    if (frozen) return;
+    trackDragging = true;
+    trackLastY = ev.screenY;
+  });
+
+  window.addEventListener("mousemove", function (ev) {
+    if (!trackDragging) return;
+    var now = performance.now();
+    if (now - trackLastSend < 30) return;
+    var dy = ev.screenY - trackLastY;
+    if (Math.abs(dy) < 2) return;
+    trackLastY = ev.screenY;
+    trackLastSend = now;
+    // Dragging down moves finger up (scrolls page down); dragging up scrolls page up.
+    var norm = Math.max(-4, Math.min(4, -dy / 18));
+    invoke("scroll_analog", { delta: norm }).catch(showScrollWarn);
+  });
+
+  window.addEventListener("mouseup", function () {
+    trackDragging = false;
+  });
 
   function applyStatus(s) {
     if (!s) return;
@@ -440,6 +511,7 @@
       top += Math.round(deviceBar.getBoundingClientRect().height + 6);
     }
     stageEl.style.top = top + "px";
+    scrollStrip.style.top = top + 6 + "px";
   }
 
   function reportRects() {
@@ -478,6 +550,14 @@
     applyFreezeUi();
   });
 
+  listen("scroll_settings_changed", function (ev) {
+    if (ev.payload && ev.payload.side) applyScrollSide(ev.payload.side);
+  });
+
+  listen("scroll_error", function (ev) {
+    showScrollWarn(String(ev.payload || "Scroll blocked by the phone"));
+  });
+
   // Panic (spec section 7a): clear canvas, stop accepting frames, close decoder, drop queued video.
   listen("panic_clear", function () {
     running = false;
@@ -500,6 +580,11 @@
   setInterval(reportRects, 1000);
   setInterval(updateHud, 250);
   invoke("get_status").then(applyStatus).catch(function () {});
+  invoke("get_settings")
+    .then(function (s) {
+      if (s && s.scroll && s.scroll.side) applyScrollSide(s.scroll.side);
+    })
+    .catch(function () {});
   invoke("get_diag").then(function (d) {
     if (d) {
       lastDiag = d;

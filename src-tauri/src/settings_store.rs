@@ -29,12 +29,49 @@ impl WindowGeometry {
     }
 }
 
+pub const MIN_SCROLL_SPEED: u32 = 10;
+pub const MAX_SCROLL_SPEED: u32 = 100;
+pub const DEFAULT_SCROLL_SPEED: u32 = 40;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScrollSettings {
+    pub speed_percent: u32,
+    pub button_step: String,
+    pub side: String,
+    pub reverse: bool,
+}
+
+impl Default for ScrollSettings {
+    fn default() -> Self {
+        Self {
+            speed_percent: DEFAULT_SCROLL_SPEED,
+            button_step: "small".to_string(),
+            side: "right".to_string(),
+            reverse: false,
+        }
+    }
+}
+
+impl ScrollSettings {
+    pub fn sanitize(&mut self) {
+        self.speed_percent = self.speed_percent.clamp(MIN_SCROLL_SPEED, MAX_SCROLL_SPEED);
+        if !matches!(self.button_step.as_str(), "small" | "medium" | "half") {
+            self.button_step = "small".to_string();
+        }
+        if !matches!(self.side.as_str(), "left" | "right") {
+            self.side = "right".to_string();
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub scrcpy_folder: Option<String>,
     pub preferred_serial: Option<String>,
     pub window: WindowGeometry,
+    pub scroll: ScrollSettings,
     pub hotkeys: BTreeMap<String, String>,
 }
 
@@ -48,6 +85,7 @@ impl Default for Settings {
             scrcpy_folder: None,
             preferred_serial: None,
             window: WindowGeometry::default(),
+            scroll: ScrollSettings::default(),
             hotkeys,
         }
     }
@@ -56,6 +94,7 @@ impl Default for Settings {
 impl Settings {
     pub fn sanitize(&mut self) {
         self.window.clamp();
+        self.scroll.sanitize();
         self.scrcpy_folder = self
             .scrcpy_folder
             .as_deref()

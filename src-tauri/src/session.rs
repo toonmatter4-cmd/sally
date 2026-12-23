@@ -5,11 +5,13 @@ use crate::adb::{
     parse_adb_devices, run_adb, validate_scrcpy_folder, DeviceSelection, ScrcpyFolderInfo,
     PINNED_SCRCPY_VERSION,
 };
+use crate::control::{encode_scroll_event, SCROLL_BLOCKED_MSG};
 use crate::status::{msg, ConnectionState, StatusSnapshot};
 use crate::video::{
     encode_frame_msg, encode_session_msg, parse_header, read_exact_stoppable, read_stream_preamble,
     StreamHeader,
 };
+use std::io::Write;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -63,6 +65,8 @@ pub struct SessionManager {
     active_gen: Arc<AtomicU64>,
     stop_flag: Arc<Mutex<Arc<AtomicBool>>>,
     child: Arc<Mutex<Option<Child>>>,
+    control_stream: Arc<Mutex<Option<TcpStream>>>,
+    video_size: Arc<Mutex<(u32, u32)>>,
     worker: Mutex<Option<JoinHandle<()>>>,
     status: Arc<Mutex<StatusSnapshot>>,
     folder_info: Mutex<Option<ScrcpyFolderInfo>>,
@@ -76,6 +80,8 @@ impl Default for SessionManager {
             active_gen: Arc::new(AtomicU64::new(0)),
             stop_flag: Arc::new(Mutex::new(Arc::new(AtomicBool::new(true)))),
             child: Arc::new(Mutex::new(None)),
+            control_stream: Arc::new(Mutex::new(None)),
+            video_size: Arc::new(Mutex::new((720, 1600))),
             worker: Mutex::new(None),
             status: Arc::new(Mutex::new(StatusSnapshot::default())),
             folder_info: Mutex::new(None),
@@ -208,12 +214,36 @@ impl SessionManager {
         Ok(())
     }
 
+    /// Sends a scroll event centered on the phone screen. Never stops or disconnects mirroring.
+    pub fn send_scroll(&self, v_scroll: f32) -> Result<(), String> {
+        let (w, h) = *self.video_size.lock().unwrap_or_else(|e| e.into_inner());
+        let sw = w.clamp(1, u16::MAX as u32) as u16;
+        let sh = h.clamp(1, u16::MAX as u32) as u16;
+        let bytes = encode_scroll_event(sw, sh, 0.0, v_scroll);
+        let mut guard = self
+            .control_stream
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Some(stream) = guard.as_mut() else {
+            return Err(SCROLL_BLOCKED_MSG.to_string());
+        };
+        if let Err(e) = stream.write_all(&bytes) {
+            tracing::warn!(action = "scroll_failed", error = %e, "scroll write failed");
+            return Err(SCROLL_BLOCKED_MSG.to_string());
+        }
+        Ok(())
+    }
+
     pub fn stop(&self) {
         self.active_gen.fetch_add(1, Ordering::SeqCst);
         {
             let slot = self.stop_flag.lock().unwrap_or_else(|e| e.into_inner());
             slot.store(true, Ordering::SeqCst);
         }
+        *self
+            .control_stream
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
         let adb_path = self
             .folder_info()
             .map(|i| PathBuf::from(i.adb_path))
@@ -359,7 +389,7 @@ impl SessionManager {
 
         let cmd_str = format!(
             "CLASSPATH={SERVER_REMOTE} app_process / com.genymobile.scrcpy.Server {PINNED_SCRCPY_VERSION} \
-             scid={scid} log_level=info video=true audio=false control=false \
+             scid={scid} log_level=info video=true audio=false control=true \
              video_codec=h264 max_size=1600 video_bit_rate=4000000 max_fps=60 \
              stay_awake=true clipboard_autosync=false tunnel_forward=true"
         );
@@ -377,6 +407,16 @@ impl SessionManager {
         let mut stream = connect_with_dummy_byte(LOCAL_PORT, my_gen, &self.active_gen, stop)
             .map_err(SessionError::Retry)?;
         let _ = stream.set_read_timeout(Some(Duration::from_millis(1000)));
+
+        // Second socket on the forward tunnel is the control socket (DesktopConnection.java).
+        if let Ok(ctrl) = TcpStream::connect(("127.0.0.1", LOCAL_PORT)) {
+            let _ = ctrl.set_nodelay(true);
+            let _ = ctrl.set_write_timeout(Some(Duration::from_millis(300)));
+            *self
+                .control_stream
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(ctrl);
+        }
 
         let device_name = read_stream_preamble(&mut stream, stop).map_err(SessionError::Retry)?;
 
@@ -404,6 +444,7 @@ impl SessionManager {
             }
             match parse_header(&hdr).map_err(SessionError::Retry)? {
                 StreamHeader::Session { width, height, .. } => {
+                    *self.video_size.lock().unwrap_or_else(|e| e.into_inner()) = (width, height);
                     tracing::info!(action = "session_meta", width, height, "video size updated");
                     let msg = encode_session_msg(width, height);
                     if channel.send(InvokeResponseBody::Raw(msg)).is_err() {

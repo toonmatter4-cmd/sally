@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use sally::adb::{pick_scrcpy_folder, ScrcpyFolderInfo};
+use sally::control::{analog_scroll_amount, button_scroll_amount};
 use sally::hit_test::Rect;
 use sally::hotkeys::{self, HotkeyAction, HotkeyState};
 use sally::log::{init_file_appender, LogEntry, LogRing, RingLayer};
@@ -10,7 +11,7 @@ use sally::overlay::{
 };
 use sally::panic::PanicState;
 use sally::session::SessionManager;
-use sally::settings_store::SettingsState;
+use sally::settings_store::{ScrollSettings, Settings, SettingsState};
 use sally::status::StatusSnapshot;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -118,6 +119,56 @@ fn toggle_settings(app: AppHandle) {
 }
 
 #[tauri::command]
+fn get_settings(settings: State<'_, Arc<SettingsState>>) -> Settings {
+    settings.snapshot()
+}
+
+#[tauri::command]
+fn update_scroll_settings(
+    scroll: ScrollSettings,
+    app: AppHandle,
+    settings: State<'_, Arc<SettingsState>>,
+) -> Result<ScrollSettings, String> {
+    let mut clean = scroll;
+    clean.sanitize();
+    settings.update_and_save(|s| {
+        s.scroll = clean.clone();
+    })?;
+    let _ = app.emit("scroll_settings_changed", clean.clone());
+    Ok(clean)
+}
+
+#[tauri::command]
+fn scroll_button(
+    direction: f32,
+    panic: State<'_, Arc<PanicState>>,
+    settings: State<'_, Arc<SettingsState>>,
+    session: State<'_, Arc<SessionManager>>,
+) -> Result<(), String> {
+    if panic.is_frozen() {
+        return Ok(());
+    }
+    let sc = settings.snapshot().scroll;
+    let delta = button_scroll_amount(&sc.button_step, sc.speed_percent, sc.reverse, direction);
+    session.send_scroll(delta)
+}
+
+#[tauri::command]
+fn scroll_analog(
+    delta: f32,
+    panic: State<'_, Arc<PanicState>>,
+    settings: State<'_, Arc<SettingsState>>,
+    session: State<'_, Arc<SessionManager>>,
+) -> Result<(), String> {
+    if panic.is_frozen() {
+        return Ok(());
+    }
+    let sc = settings.snapshot().scroll;
+    let v = analog_scroll_amount(delta, sc.speed_percent, sc.reverse);
+    session.send_scroll(v)
+}
+
+#[tauri::command]
 fn hide_settings(app: AppHandle) {
     hide_settings_window(&app);
 }
@@ -184,6 +235,20 @@ fn toggle_show_hide(app: &AppHandle) {
     }
 }
 
+fn do_scroll_hotkey(app: &AppHandle, direction: f32) {
+    let panic = app.state::<Arc<PanicState>>();
+    if panic.is_frozen() {
+        return;
+    }
+    let settings = app.state::<Arc<SettingsState>>();
+    let sc = settings.snapshot().scroll;
+    let delta = button_scroll_amount(&sc.button_step, sc.speed_percent, sc.reverse, direction);
+    let session = app.state::<Arc<SessionManager>>();
+    if let Err(err) = session.send_scroll(delta) {
+        let _ = app.emit("scroll_error", err);
+    }
+}
+
 fn dispatch_hotkey(app: &AppHandle, action: HotkeyAction) {
     match action {
         HotkeyAction::ShowHide => toggle_show_hide(app),
@@ -205,11 +270,10 @@ fn dispatch_hotkey(app: &AppHandle, action: HotkeyAction) {
                 scale_card(&w, settings.inner(), -RESIZE_STEP_PX);
             }
         }
+        HotkeyAction::ScrollUp => do_scroll_hotkey(app, 1.0),
+        HotkeyAction::ScrollDown => do_scroll_hotkey(app, -1.0),
         HotkeyAction::Settings => toggle_settings_window(app),
-        HotkeyAction::QualityToggle
-        | HotkeyAction::LookToggle
-        | HotkeyAction::ScrollUp
-        | HotkeyAction::ScrollDown => {
+        HotkeyAction::QualityToggle | HotkeyAction::LookToggle => {
             let _ = app.emit("hotkey_stub", action.id());
         }
         HotkeyAction::Quit => {
@@ -296,6 +360,10 @@ fn main() {
             hide_overlay,
             toggle_settings,
             hide_settings,
+            get_settings,
+            update_scroll_settings,
+            scroll_button,
+            scroll_analog,
             start_stream,
             stop_stream,
             close_app
