@@ -49,6 +49,16 @@ fn now_epoch_ms() -> f64 {
         .unwrap_or(0.0)
 }
 
+/// Computes the next reconnect attempt counter.
+/// Resets to `0` once an attempt went live so a later drop starts back at 1 s backoff.
+pub fn next_attempt(current: u32, went_live: bool) -> u32 {
+    if went_live {
+        0
+    } else {
+        current.saturating_add(1)
+    }
+}
+
 /// Checks whether the wall clock jumped ahead of the monotonic clock (laptop sleep/wake).
 pub fn detect_sleep_wake(
     prev_wall_ms: u64,
@@ -138,6 +148,7 @@ impl SessionManager {
     }
 
     pub fn set_preferred_serial(&self, serial: Option<String>) {
+        crate::log::set_active_serial(serial.as_deref());
         *self
             .preferred_serial
             .lock()
@@ -333,7 +344,16 @@ impl SessionManager {
                 s.attempt = attempt;
             });
 
-            match self.run_one_attempt(my_gen, app, adb_path, server_path, channel, stop) {
+            let mut went_live = false;
+            match self.run_one_attempt(
+                my_gen,
+                app,
+                adb_path,
+                server_path,
+                channel,
+                stop,
+                &mut went_live,
+            ) {
                 Ok(()) => {
                     // Clean exit (stopped or channel closed).
                     break;
@@ -350,6 +370,9 @@ impl SessionManager {
                     continue;
                 }
                 Err(SessionError::Retry(reason)) => {
+                    if went_live {
+                        attempt = 0;
+                    }
                     tracing::warn!(action = "reconnect", attempt, error = %reason, "stream ended; retrying");
                     self.update_status(app, |s| {
                         s.state = ConnectionState::Reconnecting;
@@ -362,13 +385,14 @@ impl SessionManager {
 
             cleanup_process(&self.child, adb_path);
             let wait = Duration::from_secs(backoff_secs(attempt));
-            attempt = attempt.saturating_add(1);
+            attempt = next_attempt(attempt, false);
             sleep_stoppable(wait, my_gen, &self.active_gen, stop);
         }
 
         cleanup_process(&self.child, adb_path);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn run_one_attempt(
         &self,
         my_gen: u64,
@@ -377,6 +401,7 @@ impl SessionManager {
         server_path: &Path,
         channel: &Channel<InvokeResponseBody>,
         stop: &AtomicBool,
+        went_live: &mut bool,
     ) -> Result<(), SessionError> {
         let raw_devs = run_adb(adb_path, &["devices", "-l"]).map_err(SessionError::Retry)?;
         let pref = self
@@ -398,6 +423,7 @@ impl SessionManager {
             }
         };
 
+        crate::log::set_active_serial(Some(&serial));
         if self.is_cancelled(my_gen, stop) {
             return Err(SessionError::Stop);
         }
@@ -464,6 +490,7 @@ impl SessionManager {
             device_name
         };
 
+        *went_live = true;
         self.update_status(app, |s| {
             s.state = ConnectionState::Live;
             s.message = "Live".to_string();
@@ -576,6 +603,16 @@ mod tests {
         assert_eq!(backoff_secs(3), 5);
         assert_eq!(backoff_secs(4), 5);
         assert_eq!(backoff_secs(99), 5);
+    }
+
+    #[test]
+    fn reconnect_attempt_resets_after_live() {
+        assert_eq!(next_attempt(0, false), 1);
+        assert_eq!(next_attempt(1, false), 2);
+        assert_eq!(next_attempt(4, false), 5);
+        assert_eq!(next_attempt(5, true), 0);
+        assert_eq!(backoff_secs(next_attempt(5, true)), 1);
+        assert_eq!(next_attempt(u32::MAX, false), u32::MAX);
     }
 
     #[test]

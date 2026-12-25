@@ -11,3 +11,7 @@ dist-release/
 # Logs and local state
 *.log
 sally-settings.json
+
+# Local scratch/reference directories
+docs/
+phase0/

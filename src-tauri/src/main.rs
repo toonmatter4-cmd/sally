@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use sally::adb::{adb_connect, adb_pair, pick_scrcpy_folder, ScrcpyFolderInfo};
+use sally::adb::{adb_connect, adb_pair, ScrcpyFolderInfo};
 use sally::control::{analog_scroll_amount, button_scroll_amount};
 use sally::hit_test::Rect;
 use sally::hotkeys::{self, HotkeyAction, HotkeyState};
@@ -95,18 +95,20 @@ fn run_checks(
 }
 
 #[tauri::command]
-fn choose_scrcpy_folder(
+fn set_scrcpy_folder(
+    path: String,
     settings: State<'_, Arc<SettingsState>>,
     session: State<'_, Arc<SessionManager>>,
-) -> Result<Option<ScrcpyFolderInfo>, String> {
-    let Some(path) = pick_scrcpy_folder() else {
-        return Ok(None);
-    };
-    let info = session.set_scrcpy_folder(&path)?;
+) -> Result<ScrcpyFolderInfo, String> {
+    let trimmed = path.trim().trim_matches('"').trim_matches('\'').trim();
+    if trimmed.is_empty() {
+        return Err("Enter the path to the extracted scrcpy v5.2 folder.".to_string());
+    }
+    let info = session.set_scrcpy_folder(std::path::Path::new(trimmed))?;
     let _ = settings.update_and_save(|s| {
         s.scrcpy_folder = Some(info.folder.clone());
     });
-    Ok(Some(info))
+    Ok(info)
 }
 
 #[tauri::command]
@@ -566,7 +568,7 @@ fn main() {
             get_logs,
             get_failed_hotkeys,
             run_checks,
-            choose_scrcpy_folder,
+            set_scrcpy_folder,
             select_device,
             report_decoder_unsupported,
             resize_card,

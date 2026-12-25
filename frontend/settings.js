@@ -5,7 +5,8 @@
   var invoke = tauri.core.invoke;
   var listen = tauri.event.listen;
 
-  var folderBtn = document.getElementById("folder-btn");
+  var folderPath = document.getElementById("folder-path");
+  var folderSaveBtn = document.getElementById("folder-save-btn");
   var folderStatus = document.getElementById("folder-status");
   var pairAddr = document.getElementById("pair-addr");
   var pairCode = document.getElementById("pair-code");
@@ -129,16 +130,31 @@
     }
   }
 
-  folderBtn.addEventListener("click", async function () {
+  async function saveFolder() {
+    var pathVal = folderPath.value.trim();
+    if (!pathVal) {
+      folderStatus.className = "status error";
+      folderStatus.textContent = "Enter the path to the extracted scrcpy v5.2 folder.";
+      return;
+    }
     try {
-      var info = await invoke("choose_scrcpy_folder");
+      var info = await invoke("set_scrcpy_folder", { path: pathVal });
       if (info) {
+        folderPath.value = info.folder || pathVal;
         folderStatus.className = "status";
         folderStatus.textContent = info.adbVersion + " @ " + info.adbPath;
       }
     } catch (e) {
       folderStatus.className = "status error";
       folderStatus.textContent = String(e);
+    }
+  }
+
+  folderSaveBtn.addEventListener("click", saveFolder);
+  folderPath.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      saveFolder();
     }
   });
 
@@ -271,6 +287,7 @@
         trimRight.value = String(s.look.trimRight);
         trimRightVal.textContent = s.look.trimRight + "%";
       }
+      if (s.scrcpyFolder) folderPath.value = s.scrcpyFolder;
       if (s.lastWifiAddr) wifiAddr.value = s.lastWifiAddr;
       if (s.quality) {
         qualityMode.value = s.quality.mode;

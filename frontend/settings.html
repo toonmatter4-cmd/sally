@@ -14,11 +14,15 @@
     <section class="card">
       <h2>scrcpy folder</h2>
       <p class="hint">
-        Pick the extracted official <code>scrcpy v5.2</code> folder once. sally
+        Paste the path to the extracted official <code>scrcpy v5.2</code> folder once. sally
         remembers it on future launches.
       </p>
+      <div class="field">
+        <label for="folder-path">Folder path</label>
+        <input id="folder-path" type="text" placeholder="C:\tools\scrcpy-win64-v5.2" autocomplete="off" />
+      </div>
       <div class="row">
-        <button id="folder-btn" type="button">Choose scrcpy folder…</button>
+        <button id="folder-save-btn" type="button">Save folder</button>
       </div>
       <div id="folder-status" class="status">Not set</div>
     </section>

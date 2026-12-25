@@ -4,7 +4,7 @@ use crate::status::{msg, DeviceChoice};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 #[cfg(windows)]
@@ -31,7 +31,7 @@ pub struct ScrcpyFolderInfo {
 
 /// Computes the lowercase hex SHA-256 of a file.
 pub fn file_sha256(path: &Path) -> Result<String, String> {
-    let bytes = fs::read(path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
+    let bytes = fs::read(path).map_err(|e| format!("could not read file: {e}"))?;
     let mut hasher = Sha256::new();
     hasher.update(&bytes);
     let digest = hasher.finalize();
@@ -86,8 +86,14 @@ pub fn run_adb(adb_path: &Path, args: &[&str]) -> Result<String, String> {
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        let err = if !stderr.is_empty() { stderr } else { stdout };
-        return Err(format!("adb {} failed: {err}", args.join(" ")));
+        let raw_err = if !stderr.is_empty() { stderr } else { stdout };
+        let subcmd = args
+            .iter()
+            .copied()
+            .find(|a| !a.starts_with('-'))
+            .unwrap_or("command");
+        let safe_err = crate::log::redact_sensitive(&raw_err);
+        return Err(format!("adb {subcmd} failed: {safe_err}"));
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
@@ -189,30 +195,6 @@ pub fn parse_adb_devices(output: &str, preferred_serial: Option<&str>) -> Device
         _ if unauthorized > 0 => DeviceSelection::Unauthorized,
         _ => DeviceSelection::NoneFound,
     }
-}
-
-/// Tiny folder picker using Windows Forms (zero extra crate downloads).
-#[cfg(windows)]
-pub fn pick_scrcpy_folder() -> Option<PathBuf> {
-    let script = "Add-Type -AssemblyName System.Windows.Forms; \
-        $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
-        $d.Description = 'Select the extracted scrcpy v5.2 folder (containing adb.exe and scrcpy-server)'; \
-        if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }";
-    let mut cmd = Command::new("powershell");
-    cmd.args(["-NoProfile", "-STA", "-Command", script]);
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    let out = cmd.output().ok()?;
-    let selected = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if selected.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(selected))
-    }
-}
-
-#[cfg(not(windows))]
-pub fn pick_scrcpy_folder() -> Option<PathBuf> {
-    None
 }
 
 #[cfg(test)]
