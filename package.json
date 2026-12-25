@@ -1,6 +1,6 @@
 {
   "name": "sally",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Mirror an Android phone on Windows in an overlay hidden from screen share",
   "license": "MIT",
